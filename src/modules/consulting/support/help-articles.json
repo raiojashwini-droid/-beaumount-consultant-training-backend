@@ -1,0 +1,44 @@
+[
+  {
+    "id": "getting-started",
+    "category": "general",
+    "title": "Getting started with the Beaumont Consulting Portal",
+    "summary": "How to sign in, navigate your dashboard, and find your organisation's active projects.",
+    "body": "After accepting your invitation link, sign in using your email and password. Your dashboard shows active projects, deliverables awaiting review, upcoming deadlines, actions, meetings, and training metrics for your organisation."
+  },
+  {
+    "id": "reviewing-deliverables",
+    "category": "documents",
+    "title": "Reviewing and approving documents and deliverables",
+    "summary": "How to leave comments, request amendments, or approve specific document versions.",
+    "body": "Open a deliverable or shared document version to read the latest update. Client administrators and directors can approve items that are awaiting review; client managers can comment and request amendments."
+  },
+  {
+    "id": "managing-actions",
+    "category": "general",
+    "title": "Tracking and updating actions",
+    "summary": "How to update action statuses and add completion notes.",
+    "body": "Navigate to Actions to see outstanding and overdue tasks assigned to your organisation. Update status between open, in progress, and completed and include completion notes when closing an action."
+  },
+  {
+    "id": "training-bookings",
+    "category": "training",
+    "title": "Booking training sessions and viewing certificates",
+    "summary": "How training coordinators book attendees and track issued certificates.",
+    "body": "Training coordinators and administrators can book organisation users or external attendees into scheduled training sessions. Once attendance is confirmed by the trainer, certificates are issued and listed under Training Certificates."
+  },
+  {
+    "id": "notifications-preferences",
+    "category": "access",
+    "title": "Managing email notification preferences",
+    "summary": "Choose which portal events send optional email alerts.",
+    "body": "Use Account Preferences to turn email notifications on or off per event type. For confidentiality, emails only contain a generic notification title and a sign-in link."
+  },
+  {
+    "id": "security-mfa",
+    "category": "access",
+    "title": "Multi-factor authentication and password resets",
+    "summary": "Keep your account protected with an authenticator app and recovery codes.",
+    "body": "Enable MFA from your account security settings using any RFC 6238 authenticator app and store your recovery codes safely. Use Forgot Password on the login page to receive a single-use 1-hour reset link."
+  }
+]

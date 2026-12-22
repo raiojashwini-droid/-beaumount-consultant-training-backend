@@ -1,0 +1,935 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserType {
+  staff
+  client
+}
+
+enum StaffRole {
+  super_admin
+  admin
+  consultant
+  trainer
+}
+
+enum UserStatus {
+  invited
+  active
+  deactivated
+}
+
+enum ClientRole {
+  client_admin
+  client_director
+  client_manager
+  client_training_coordinator
+}
+
+enum OrganisationStatus {
+  onboarding
+  active
+  on_hold
+  completed
+  archived
+}
+
+enum TokenPurpose {
+  invite
+  password_reset
+}
+
+enum ProjectStatus {
+  not_started
+  onboarding
+  in_progress
+  awaiting_client_information
+  awaiting_beaumont_review
+  awaiting_client_approval
+  completed
+  on_hold
+}
+
+enum DeliverableStatus {
+  not_started
+  in_progress
+  draft
+  submitted_for_review
+  awaiting_client_feedback
+  amendments_required
+  approved
+  completed
+}
+
+enum FeedbackDecision {
+  comment
+  amendments_requested
+  approved
+}
+
+enum DocumentVisibility {
+  internal
+  shared
+}
+
+enum DocumentReviewAction {
+  review_requested
+  comment
+  amendment_requested
+  approved
+}
+
+enum ActionStatus {
+  open
+  in_progress
+  completed
+  cancelled
+}
+
+enum MeetingStatus {
+  scheduled
+  held
+  cancelled
+}
+
+enum ProjectTaskStatus {
+  open
+  done
+}
+
+enum CourseStatus {
+  draft
+  active
+  archived
+}
+
+enum TrainingSessionStatus {
+  scheduled
+  completed
+  cancelled
+}
+
+enum TrainingBookingStatus {
+  booked
+  cancelled
+}
+
+enum SupportStatus {
+  open
+  in_progress
+  resolved
+  closed
+}
+
+model User {
+  id               String     @id @db.VarChar(36)
+  email            String     @unique @db.VarChar(254)
+  passwordHash     String?    @map("password_hash") @db.VarChar(100)
+  fullName         String     @map("full_name") @db.VarChar(150)
+  jobTitle         String?    @map("job_title") @db.VarChar(150)
+  phone            String?    @db.VarChar(50)
+  userType         UserType   @map("user_type")
+  staffRole        StaffRole? @map("staff_role")
+  status           UserStatus @default(invited)
+  platformUserId   String?    @map("platform_user_id") @db.VarChar(64)
+  tokenVersion     Int        @default(0) @map("token_version")
+  failedLoginCount   Int       @default(0) @map("failed_login_count")
+  lockedUntil        DateTime? @map("locked_until") @db.DateTime(3)
+  lastLoginAt        DateTime? @map("last_login_at") @db.DateTime(3)
+  mfaSecretEncrypted String?   @map("mfa_secret_encrypted") @db.Text
+  mfaEnabledAt       DateTime? @map("mfa_enabled_at") @db.DateTime(3)
+  createdAt          DateTime  @map("created_at") @db.DateTime(3)
+  updatedAt          DateTime  @map("updated_at") @db.DateTime(3)
+
+  membership              Membership?
+  createdMemberships      Membership[]          @relation("MembershipCreator")
+  staffAssignments        StaffAssignment[]     @relation("AssignedStaff")
+  createdStaffAssignments StaffAssignment[]     @relation("AssignmentCreator")
+  leadOrganisations       Organisation[]        @relation("LeadConsultant")
+  createdOrganisations    Organisation[]        @relation("OrganisationCreator")
+  tokens                  UserToken[]
+  consultedProjects       Project[]             @relation("ProjectConsultant")
+  createdProjects         Project[]             @relation("ProjectCreator")
+  projectMemberships      ProjectMember[]
+  consultedDeliverables   Deliverable[]         @relation("DeliverableConsultant")
+  createdDeliverables     Deliverable[]         @relation("DeliverableCreator")
+  feedback                DeliverableFeedback[]
+  createdFolders          Folder[]              @relation("FolderCreator")
+  createdDocuments        Document[]            @relation("DocumentCreator")
+  updatedDocuments        Document[]            @relation("DocumentUpdater")
+  uploadedVersions        DocumentVersion[]     @relation("DocumentVersionUploader")
+  documentReviews         DocumentReview[]
+  responsibleActions      Action[]              @relation("ActionResponsible")
+  createdActions          Action[]              @relation("ActionCreator")
+  createdMeetings         Meeting[]             @relation("MeetingCreator")
+  meetingAttendances      MeetingAttendee[]
+  authoredProjectUpdates  ProjectUpdate[]
+  assignedProjectTasks    ProjectTask[]         @relation("ProjectTaskAssignee")
+  mfaRecoveryCodes        MfaRecoveryCode[]
+  createdCourses          Course[]              @relation("CourseCreator")
+  trainedSessions         TrainingSession[]     @relation("SessionTrainer")
+  createdTrainingSessions TrainingSession[]     @relation("SessionCreator")
+  trainingBookings        TrainingBooking[]     @relation("BookingUser")
+  createdTrainingBookings TrainingBooking[]     @relation("BookingCreator")
+  recordedAttendance      Attendance[]          @relation("AttendanceRecorder")
+  createdMessageThreads   MessageThread[]       @relation("ThreadCreator")
+  sentMessages            Message[]             @relation("MessageSender")
+  messageReads            MessageRead[]
+  notifications           Notification[]
+  updatedSettings         Setting[]             @relation("SettingUpdater")
+  preference              UserPreference?
+  createdSupportRequests  SupportRequest[]      @relation("SupportCreator")
+  assignedSupportRequests SupportRequest[]      @relation("SupportAssignee")
+  supportReplies          SupportReply[]        @relation("SupportReplyAuthor")
+
+  @@index([platformUserId])
+  @@map("ct_users")
+}
+
+model Organisation {
+  id                   String             @id @db.VarChar(36)
+  name                 String             @db.VarChar(200)
+  registeredName       String?            @map("registered_name") @db.VarChar(200)
+  accountReference     String             @unique @map("account_reference") @db.VarChar(50)
+  addressLine1         String?            @map("address_line1") @db.VarChar(200)
+  addressLine2         String?            @map("address_line2") @db.VarChar(200)
+  town                 String?            @db.VarChar(100)
+  postcode             String?            @db.VarChar(20)
+  contactName          String?            @map("contact_name") @db.VarChar(150)
+  contactEmail         String?            @map("contact_email") @db.VarChar(254)
+  contactPhone         String?            @map("contact_phone") @db.VarChar(50)
+  logoDocumentId       String?            @map("logo_document_id") @db.VarChar(36)
+  contractInfo         String?            @map("contract_info") @db.Text
+  servicesPurchased    String?            @map("services_purchased") @db.Text
+  startDate            DateTime?          @map("start_date") @db.Date
+  endDate              DateTime?          @map("end_date") @db.Date
+  assignedConsultantId String?            @map("assigned_consultant_id") @db.VarChar(36)
+  status               OrganisationStatus @default(onboarding)
+  createdBy            String?            @map("created_by") @db.VarChar(36)
+  createdAt            DateTime           @map("created_at") @db.DateTime(3)
+  updatedAt            DateTime           @map("updated_at") @db.DateTime(3)
+
+  leadConsultant   User?                 @relation("LeadConsultant", fields: [assignedConsultantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator          User?                 @relation("OrganisationCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  memberships      Membership[]
+  staffAssignments StaffAssignment[]
+  projects         Project[]
+  projectMembers   ProjectMember[]
+  milestones       Milestone[]
+  deliverables     Deliverable[]
+  feedback         DeliverableFeedback[]
+  folders          Folder[]
+  documents        Document[]
+  documentVersions DocumentVersion[]
+  documentReviews  DocumentReview[]
+  actions          Action[]
+  meetings         Meeting[]
+  projectUpdates   ProjectUpdate[]
+  projectTasks     ProjectTask[]
+  trainingSessions TrainingSession[]
+  trainingBookings TrainingBooking[]
+  attendance       Attendance[]
+  certificates     Certificate[]
+  messageThreads   MessageThread[]
+  messages         Message[]
+  notifications    Notification[]
+  supportRequests  SupportRequest[]
+  supportReplies   SupportReply[]
+
+  @@index([status])
+  @@map("ct_organisations")
+}
+
+model Membership {
+  id             String     @id @db.VarChar(36)
+  organisationId String     @map("organisation_id") @db.VarChar(36)
+  userId         String     @unique @map("user_id") @db.VarChar(36)
+  role           ClientRole
+  createdBy      String?    @map("created_by") @db.VarChar(36)
+  createdAt      DateTime   @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime   @map("updated_at") @db.DateTime(3)
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator      User?        @relation("MembershipCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([organisationId])
+  @@map("ct_memberships")
+}
+
+model StaffAssignment {
+  id             String   @id @db.VarChar(36)
+  organisationId String   @map("organisation_id") @db.VarChar(36)
+  userId         String   @map("user_id") @db.VarChar(36)
+  createdBy      String?  @map("created_by") @db.VarChar(36)
+  createdAt      DateTime @map("created_at") @db.DateTime(3)
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user         User         @relation("AssignedStaff", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator      User?        @relation("AssignmentCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([organisationId, userId])
+  @@index([userId])
+  @@map("ct_staff_assignments")
+}
+
+model UserToken {
+  id        String       @id @db.VarChar(36)
+  userId    String       @map("user_id") @db.VarChar(36)
+  purpose   TokenPurpose
+  tokenHash String       @unique @map("token_hash") @db.VarChar(64)
+  expiresAt DateTime     @map("expires_at") @db.DateTime(3)
+  usedAt    DateTime?    @map("used_at") @db.DateTime(3)
+  createdAt DateTime     @map("created_at") @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId])
+  @@map("ct_user_tokens")
+}
+
+model Project {
+  id                     String        @id @db.VarChar(36)
+  organisationId         String        @map("organisation_id") @db.VarChar(36)
+  title                  String        @db.VarChar(200)
+  description            String?       @db.Text
+  scope                  String?       @db.Text
+  agreedServices         String?       @map("agreed_services") @db.Text
+  consultantId           String?       @map("consultant_id") @db.VarChar(36)
+  status                 ProjectStatus @default(not_started)
+  progressPercent        Int           @default(0) @map("progress_percent")
+  startDate              DateTime?     @map("start_date") @db.Date
+  expectedCompletionDate DateTime?     @map("expected_completion_date") @db.Date
+  completedDate          DateTime?     @map("completed_date") @db.Date
+  createdBy              String?       @map("created_by") @db.VarChar(36)
+  createdAt              DateTime      @map("created_at") @db.DateTime(3)
+  updatedAt              DateTime      @map("updated_at") @db.DateTime(3)
+
+  organisation Organisation    @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  consultant   User?           @relation("ProjectConsultant", fields: [consultantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator      User?           @relation("ProjectCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  members      ProjectMember[]
+  milestones   Milestone[]
+  deliverables Deliverable[]
+  folders      Folder[]
+  documents    Document[]
+  actions      Action[]
+  meetings     Meeting[]
+  updates      ProjectUpdate[]
+  tasks        ProjectTask[]
+  threads      MessageThread[]
+
+  @@index([organisationId, status])
+  @@map("ct_projects")
+}
+
+model ProjectMember {
+  id             String   @id @db.VarChar(36)
+  organisationId String   @map("organisation_id") @db.VarChar(36)
+  projectId      String   @map("project_id") @db.VarChar(36)
+  userId         String   @map("user_id") @db.VarChar(36)
+  createdAt      DateTime @map("created_at") @db.DateTime(3)
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([projectId, userId])
+  @@index([organisationId])
+  @@index([userId])
+  @@map("ct_project_members")
+}
+
+model Milestone {
+  id             String    @id @db.VarChar(36)
+  organisationId String    @map("organisation_id") @db.VarChar(36)
+  projectId      String    @map("project_id") @db.VarChar(36)
+  title          String    @db.VarChar(200)
+  description    String?   @db.Text
+  dueDate        DateTime? @map("due_date") @db.Date
+  completedDate  DateTime? @map("completed_date") @db.Date
+  sortOrder      Int       @default(0) @map("sort_order")
+  createdAt      DateTime  @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime  @map("updated_at") @db.DateTime(3)
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([organisationId])
+  @@index([projectId])
+  @@map("ct_milestones")
+}
+
+model Deliverable {
+  id             String            @id @db.VarChar(36)
+  organisationId String            @map("organisation_id") @db.VarChar(36)
+  projectId      String            @map("project_id") @db.VarChar(36)
+  title          String            @db.VarChar(200)
+  description    String?           @db.Text
+  consultantId   String?           @map("consultant_id") @db.VarChar(36)
+  status         DeliverableStatus @default(not_started)
+  dueDate        DateTime?         @map("due_date") @db.Date
+  completedDate  DateTime?         @map("completed_date") @db.Date
+  createdBy      String?           @map("created_by") @db.VarChar(36)
+  createdAt      DateTime          @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime          @map("updated_at") @db.DateTime(3)
+
+  organisation Organisation          @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  project      Project               @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  consultant   User?                 @relation("DeliverableConsultant", fields: [consultantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator      User?                 @relation("DeliverableCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  feedback     DeliverableFeedback[]
+  documents    Document[]
+
+  @@index([organisationId, status])
+  @@index([projectId])
+  @@map("ct_deliverables")
+}
+
+model DeliverableFeedback {
+  id                String           @id @db.VarChar(36)
+  organisationId    String           @map("organisation_id") @db.VarChar(36)
+  deliverableId     String           @map("deliverable_id") @db.VarChar(36)
+  userId            String           @map("user_id") @db.VarChar(36)
+  decision          FeedbackDecision
+  comment           String?          @db.Text
+  documentVersionId String?          @map("document_version_id") @db.VarChar(36)
+  createdAt         DateTime         @map("created_at") @db.DateTime(3)
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  deliverable  Deliverable  @relation(fields: [deliverableId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([organisationId])
+  @@index([deliverableId])
+  @@map("ct_deliverable_feedback")
+}
+
+model AuditLog {
+  id             String   @id @db.VarChar(36)
+  actorUserId    String?  @map("actor_user_id") @db.VarChar(36)
+  organisationId String?  @map("organisation_id") @db.VarChar(36)
+  action         String   @db.VarChar(100)
+  entityType     String?  @map("entity_type") @db.VarChar(50)
+  entityId       String?  @map("entity_id") @db.VarChar(36)
+  ipAddress      String?  @map("ip_address") @db.VarChar(45)
+  metadata       String?  @db.Text
+  createdAt      DateTime @map("created_at") @db.DateTime(3)
+
+  @@index([organisationId, createdAt])
+  @@index([actorUserId])
+  @@map("ct_audit_log")
+}
+
+model Folder {
+  id             String    @id @db.VarChar(36)
+  organisationId String    @map("organisation_id") @db.VarChar(36)
+  parentId       String?   @map("parent_id") @db.VarChar(36)
+  projectId      String?   @map("project_id") @db.VarChar(36)
+  name           String    @db.VarChar(150)
+  description    String?   @db.Text
+  createdBy      String?   @map("created_by") @db.VarChar(36)
+  archivedAt     DateTime? @map("archived_at") @db.DateTime(3)
+  createdAt      DateTime  @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime  @map("updated_at") @db.DateTime(3)
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  parent       Folder?      @relation("FolderHierarchy", fields: [parentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  children     Folder[]     @relation("FolderHierarchy")
+  project      Project?     @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator      User?        @relation("FolderCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  documents    Document[]
+
+  @@index([organisationId, parentId])
+  @@index([organisationId, projectId])
+  @@index([organisationId, archivedAt])
+  @@map("ct_folders")
+}
+
+model Document {
+  id                   String             @id @db.VarChar(36)
+  organisationId       String             @map("organisation_id") @db.VarChar(36)
+  folderId             String?            @map("folder_id") @db.VarChar(36)
+  projectId            String?            @map("project_id") @db.VarChar(36)
+  deliverableId        String?            @map("deliverable_id") @db.VarChar(36)
+  title                String             @db.VarChar(200)
+  description          String?            @db.Text
+  category             String?            @db.VarChar(60)
+  visibility           DocumentVisibility @default(shared)
+  currentVersionId     String?            @map("current_version_id") @db.VarChar(36)
+  currentVersionNumber Int                @default(0) @map("current_version_number")
+  createdBy            String?            @map("created_by") @db.VarChar(36)
+  updatedBy            String?            @map("updated_by") @db.VarChar(36)
+  archivedAt           DateTime?          @map("archived_at") @db.DateTime(3)
+  createdAt            DateTime           @map("created_at") @db.DateTime(3)
+  updatedAt            DateTime           @map("updated_at") @db.DateTime(3)
+
+  organisation Organisation      @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  folder       Folder?           @relation(fields: [folderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  project      Project?          @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  deliverable  Deliverable?      @relation(fields: [deliverableId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator      User?             @relation("DocumentCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updater      User?             @relation("DocumentUpdater", fields: [updatedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  versions     DocumentVersion[]
+  reviews      DocumentReview[]
+  actionLinks  ActionDocument[]
+  agendaFor    Meeting[]
+  sessionMats  SessionMaterial[]
+  certificates Certificate[]
+  threads      MessageThread[]
+
+  @@index([organisationId, folderId])
+  @@index([organisationId, projectId])
+  @@index([organisationId, deliverableId])
+  @@index([organisationId, visibility, archivedAt])
+  @@map("ct_documents")
+}
+
+model DocumentVersion {
+  id               String   @id @db.VarChar(36)
+  organisationId   String   @map("organisation_id") @db.VarChar(36)
+  documentId       String   @map("document_id") @db.VarChar(36)
+  versionNumber    Int      @map("version_number")
+  originalFilename String   @map("original_filename") @db.VarChar(255)
+  extension        String   @db.VarChar(20)
+  mimeType         String   @map("mime_type") @db.VarChar(150)
+  sizeBytes        BigInt   @map("size_bytes")
+  sha256Checksum   String   @map("sha256_checksum") @db.VarChar(64)
+  storageDriver    String   @default("local_private") @map("storage_driver") @db.VarChar(30)
+  storageKey       String   @unique @map("storage_key") @db.VarChar(255)
+  changeNote       String?  @map("change_note") @db.VarChar(500)
+  uploadedBy       String?  @map("uploaded_by") @db.VarChar(36)
+  createdAt        DateTime @map("created_at") @db.DateTime(3)
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  document     Document     @relation(fields: [documentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  uploader     User?        @relation("DocumentVersionUploader", fields: [uploadedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reviews      DocumentReview[]
+
+  @@unique([documentId, versionNumber])
+  @@index([organisationId])
+  @@index([documentId])
+  @@map("ct_document_versions")
+}
+
+// Append-only review & approval history bound to one specific document version.
+model DocumentReview {
+  id                String               @id @db.VarChar(36)
+  organisationId    String               @map("organisation_id") @db.VarChar(36)
+  documentId        String               @map("document_id") @db.VarChar(36)
+  documentVersionId String               @map("document_version_id") @db.VarChar(36)
+  userId            String               @map("user_id") @db.VarChar(36)
+  action            DocumentReviewAction
+  comment           String?              @db.Text
+  createdAt         DateTime             @map("created_at") @db.DateTime(3)
+
+  organisation    Organisation    @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  document        Document        @relation(fields: [documentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  documentVersion DocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user            User            @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([organisationId])
+  @@index([documentId, createdAt])
+  @@index([documentVersionId])
+  @@map("ct_document_reviews")
+}
+
+model Action {
+  id                String       @id @db.VarChar(36)
+  organisationId    String       @map("organisation_id") @db.VarChar(36)
+  projectId         String?      @map("project_id") @db.VarChar(36)
+  meetingId         String?      @map("meeting_id") @db.VarChar(36)
+  title             String       @db.VarChar(200)
+  description       String?      @db.Text
+  responsibleUserId String?      @map("responsible_user_id") @db.VarChar(36)
+  dueDate           DateTime?    @map("due_date") @db.Date
+  status            ActionStatus @default(open)
+  completionNotes   String?      @map("completion_notes") @db.Text
+  createdBy         String?      @map("created_by") @db.VarChar(36)
+  completedAt       DateTime?    @map("completed_at") @db.DateTime(3)
+  createdAt         DateTime     @map("created_at") @db.DateTime(3)
+  updatedAt         DateTime     @map("updated_at") @db.DateTime(3)
+
+  organisation    Organisation     @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  project         Project?         @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  meeting         Meeting?         @relation(fields: [meetingId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  responsibleUser User?            @relation("ActionResponsible", fields: [responsibleUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator         User?            @relation("ActionCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  documentLinks   ActionDocument[]
+
+  @@index([organisationId, status, dueDate])
+  @@index([projectId])
+  @@index([meetingId])
+  @@index([responsibleUserId])
+  @@map("ct_actions")
+}
+
+model ActionDocument {
+  actionId   String @map("action_id") @db.VarChar(36)
+  documentId String @map("document_id") @db.VarChar(36)
+
+  action   Action   @relation(fields: [actionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  document Document @relation(fields: [documentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([actionId, documentId])
+  @@index([documentId])
+  @@map("ct_action_documents")
+}
+
+model Meeting {
+  id               String        @id @db.VarChar(36)
+  organisationId   String        @map("organisation_id") @db.VarChar(36)
+  projectId        String?       @map("project_id") @db.VarChar(36)
+  title            String        @db.VarChar(200)
+  startsAt         DateTime      @map("starts_at") @db.DateTime(3)
+  endsAt           DateTime?     @map("ends_at") @db.DateTime(3)
+  locationOrLink   String?       @map("location_or_link") @db.VarChar(500)
+  agendaDocumentId String?       @map("agenda_document_id") @db.VarChar(36)
+  minutes          String?       @db.Text
+  decisions        String?       @db.Text
+  followUpDate     DateTime?     @map("follow_up_date") @db.Date
+  status           MeetingStatus @default(scheduled)
+  createdBy        String?       @map("created_by") @db.VarChar(36)
+  createdAt        DateTime      @map("created_at") @db.DateTime(3)
+  updatedAt        DateTime      @map("updated_at") @db.DateTime(3)
+
+  organisation   Organisation      @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  project        Project?          @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  agendaDocument Document?         @relation(fields: [agendaDocumentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator        User?             @relation("MeetingCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  attendees      MeetingAttendee[]
+  actions        Action[]
+
+  @@index([organisationId, status, startsAt])
+  @@index([projectId])
+  @@index([agendaDocumentId])
+  @@map("ct_meetings")
+}
+
+model MeetingAttendee {
+  meetingId String  @map("meeting_id") @db.VarChar(36)
+  userId    String  @map("user_id") @db.VarChar(36)
+  attended  Boolean @default(false)
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([meetingId, userId])
+  @@index([userId])
+  @@map("ct_meeting_attendees")
+}
+
+// Append-only project progress updates. An update with progressPercent also updates ct_projects.progress_percent.
+model ProjectUpdate {
+  id              String   @id @db.VarChar(36)
+  organisationId  String   @map("organisation_id") @db.VarChar(36)
+  projectId       String   @map("project_id") @db.VarChar(36)
+  authorId        String   @map("author_id") @db.VarChar(36)
+  body            String   @db.Text
+  progressPercent Int?     @map("progress_percent")
+  visibleToClient Boolean  @default(false) @map("visible_to_client")
+  createdAt       DateTime @map("created_at") @db.DateTime(3)
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  author       User         @relation(fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([organisationId])
+  @@index([projectId, createdAt])
+  @@index([projectId, visibleToClient, createdAt])
+  @@map("ct_project_updates")
+}
+
+// Internal project tasks: visible to Beaumont staff only.
+model ProjectTask {
+  id             String            @id @db.VarChar(36)
+  organisationId String            @map("organisation_id") @db.VarChar(36)
+  projectId      String            @map("project_id") @db.VarChar(36)
+  title          String            @db.VarChar(200)
+  assigneeId     String?           @map("assignee_id") @db.VarChar(36)
+  dueDate        DateTime?         @map("due_date") @db.Date
+  status         ProjectTaskStatus @default(open)
+  createdAt      DateTime          @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime          @map("updated_at") @db.DateTime(3)
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  assignee     User?        @relation("ProjectTaskAssignee", fields: [assigneeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([organisationId, status])
+  @@index([projectId, status])
+  @@index([assigneeId])
+  @@map("ct_project_tasks")
+}
+
+model MfaRecoveryCode {
+  id       String    @id @db.VarChar(36)
+  userId   String    @map("user_id") @db.VarChar(36)
+  codeHash String    @map("code_hash") @db.VarChar(64)
+  usedAt   DateTime? @map("used_at") @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId])
+  @@index([userId, codeHash])
+  @@map("ct_mfa_recovery_codes")
+}
+
+// Global training course catalogue.
+model Course {
+  id                 String       @id @db.VarChar(36)
+  title              String       @db.VarChar(200)
+  description        String?      @db.Text
+  learningObjectives String?      @map("learning_objectives") @db.Text
+  category           String?      @db.VarChar(100)
+  durationMinutes    Int?         @map("duration_minutes")
+  status             CourseStatus @default(active)
+  createdBy          String?      @map("created_by") @db.VarChar(36)
+  createdAt          DateTime     @map("created_at") @db.DateTime(3)
+  updatedAt          DateTime     @map("updated_at") @db.DateTime(3)
+
+  creator  User?             @relation("CourseCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sessions TrainingSession[]
+
+  @@index([status, category])
+  @@map("ct_courses")
+}
+
+model TrainingSession {
+  id             String                @id @db.VarChar(36)
+  organisationId String                @map("organisation_id") @db.VarChar(36)
+  courseId       String                @map("course_id") @db.VarChar(36)
+  trainerId      String?               @map("trainer_id") @db.VarChar(36)
+  startsAt       DateTime              @map("starts_at") @db.DateTime(3)
+  endsAt         DateTime?             @map("ends_at") @db.DateTime(3)
+  location       String?               @db.VarChar(500)
+  capacity       Int?
+  status         TrainingSessionStatus @default(scheduled)
+  createdBy      String?               @map("created_by") @db.VarChar(36)
+  createdAt      DateTime              @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime              @map("updated_at") @db.DateTime(3)
+
+  organisation Organisation      @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  course       Course            @relation(fields: [courseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  trainer      User?             @relation("SessionTrainer", fields: [trainerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator      User?             @relation("SessionCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  materials    SessionMaterial[]
+  bookings     TrainingBooking[]
+
+  @@index([organisationId, status, startsAt])
+  @@index([trainerId, startsAt])
+  @@index([courseId])
+  @@map("ct_training_sessions")
+}
+
+model SessionMaterial {
+  sessionId  String @map("session_id") @db.VarChar(36)
+  documentId String @map("document_id") @db.VarChar(36)
+
+  session  TrainingSession @relation(fields: [sessionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  document Document        @relation(fields: [documentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([sessionId, documentId])
+  @@index([documentId])
+  @@map("ct_session_materials")
+}
+
+model TrainingBooking {
+  id             String                @id @db.VarChar(36)
+  organisationId String                @map("organisation_id") @db.VarChar(36)
+  sessionId      String                @map("session_id") @db.VarChar(36)
+  userId         String?               @map("user_id") @db.VarChar(36)
+  attendeeName   String?               @map("attendee_name") @db.VarChar(150)
+  attendeeEmail  String?               @map("attendee_email") @db.VarChar(254)
+  status         TrainingBookingStatus @default(booked)
+  createdBy      String?               @map("created_by") @db.VarChar(36)
+  createdAt      DateTime              @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime              @map("updated_at") @db.DateTime(3)
+
+  organisation Organisation    @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  session      TrainingSession @relation(fields: [sessionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user         User?           @relation("BookingUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator      User?           @relation("BookingCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  attendance   Attendance?
+  certificate  Certificate?
+
+  @@index([organisationId, status])
+  @@index([sessionId, status])
+  @@index([userId])
+  @@map("ct_training_bookings")
+}
+
+model Attendance {
+  id             String   @id @db.VarChar(36)
+  organisationId String   @map("organisation_id") @db.VarChar(36)
+  bookingId      String   @unique @map("booking_id") @db.VarChar(36)
+  attended       Boolean  @default(false)
+  recordedBy     String?  @map("recorded_by") @db.VarChar(36)
+  recordedAt     DateTime @map("recorded_at") @db.DateTime(3)
+
+  organisation Organisation    @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  booking      TrainingBooking @relation(fields: [bookingId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  recorder     User?           @relation("AttendanceRecorder", fields: [recordedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([organisationId])
+  @@map("ct_attendance")
+}
+
+model Certificate {
+  id                String   @id @db.VarChar(36)
+  organisationId    String   @map("organisation_id") @db.VarChar(36)
+  bookingId         String   @unique @map("booking_id") @db.VarChar(36)
+  certificateNumber String   @unique @map("certificate_number") @db.VarChar(40)
+  issuedAt          DateTime @map("issued_at") @db.DateTime(3)
+  documentId        String?  @map("document_id") @db.VarChar(36)
+
+  organisation Organisation    @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  booking      TrainingBooking @relation(fields: [bookingId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  document     Document?       @relation(fields: [documentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([organisationId])
+  @@map("ct_certificates")
+}
+
+model MessageThread {
+  id             String   @id @db.VarChar(36)
+  organisationId String   @map("organisation_id") @db.VarChar(36)
+  projectId      String?  @map("project_id") @db.VarChar(36)
+  documentId     String?  @map("document_id") @db.VarChar(36)
+  subject        String   @db.VarChar(200)
+  createdBy      String   @map("created_by") @db.VarChar(36)
+  createdAt      DateTime @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime @map("updated_at") @db.DateTime(3)
+
+  organisation Organisation  @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  project      Project?      @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  document     Document?     @relation(fields: [documentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator      User          @relation("ThreadCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  messages     Message[]
+  reads        MessageRead[]
+
+  @@index([organisationId, updatedAt])
+  @@index([projectId])
+  @@index([documentId])
+  @@map("ct_message_threads")
+}
+
+// Append-only messages (no edits or deletes). utf8mb4_unicode_ci supports full emoji.
+model Message {
+  id             String   @id @db.VarChar(36)
+  threadId       String   @map("thread_id") @db.VarChar(36)
+  organisationId String   @map("organisation_id") @db.VarChar(36)
+  senderId       String   @map("sender_id") @db.VarChar(36)
+  body           String   @db.Text
+  createdAt      DateTime @map("created_at") @db.DateTime(3)
+
+  thread       MessageThread @relation(fields: [threadId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  organisation Organisation  @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sender       User          @relation("MessageSender", fields: [senderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([threadId, createdAt])
+  @@index([organisationId])
+  @@map("ct_messages")
+}
+
+model MessageRead {
+  userId     String   @map("user_id") @db.VarChar(36)
+  threadId   String   @map("thread_id") @db.VarChar(36)
+  lastReadAt DateTime @map("last_read_at") @db.DateTime(3)
+
+  user   User          @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  thread MessageThread @relation(fields: [threadId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([userId, threadId])
+  @@index([threadId])
+  @@map("ct_message_reads")
+}
+
+model Notification {
+  id             String    @id @db.VarChar(36)
+  userId         String    @map("user_id") @db.VarChar(36)
+  organisationId String    @map("organisation_id") @db.VarChar(36)
+  type           String    @db.VarChar(60)
+  sourceId       String    @map("source_id") @db.VarChar(36)
+  title          String    @db.VarChar(200)
+  linkPath       String    @map("link_path") @db.VarChar(500)
+  dedupeDate     DateTime? @map("dedupe_date") @db.Date
+  readAt         DateTime? @map("read_at") @db.DateTime(3)
+  createdAt      DateTime  @map("created_at") @db.DateTime(3)
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([userId, type, sourceId, dedupeDate], map: "ct_notifications_user_type_src_date_uq")
+  @@index([userId, readAt], map: "ct_notifications_user_id_read_at_idx")
+  @@index([organisationId], map: "ct_notifications_organisation_id_idx")
+  @@map("ct_notifications")
+}
+
+model Setting {
+  key       String   @id @db.VarChar(100)
+  valueJson String   @map("value_json") @db.Text
+  updatedBy String?  @map("updated_by") @db.VarChar(36)
+  updatedAt DateTime @map("updated_at") @db.DateTime(3)
+
+  updater User? @relation("SettingUpdater", fields: [updatedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("ct_settings")
+}
+
+model UserPreference {
+  userId                String   @id @map("user_id") @db.VarChar(36)
+  notificationEmailJson String   @map("notification_email_json") @db.Text
+  updatedAt             DateTime @map("updated_at") @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("ct_user_preferences")
+}
+
+model SupportRequest {
+  id             String        @id @db.VarChar(36)
+  organisationId String        @map("organisation_id") @db.VarChar(36)
+  createdBy      String        @map("created_by") @db.VarChar(36)
+  subject        String        @db.VarChar(200)
+  body           String        @db.Text
+  category       String        @db.VarChar(40)
+  status         SupportStatus @default(open)
+  assignedTo     String?       @map("assigned_to") @db.VarChar(36)
+  createdAt      DateTime      @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime      @map("updated_at") @db.DateTime(3)
+
+  organisation Organisation   @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator      User           @relation("SupportCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  assignee     User?          @relation("SupportAssignee", fields: [assignedTo], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  replies      SupportReply[]
+
+  @@index([organisationId, status], map: "ct_support_requests_org_status_idx")
+  @@index([assignedTo], map: "ct_support_requests_assigned_to_idx")
+  @@index([createdAt], map: "ct_support_requests_created_at_idx")
+  @@map("ct_support_requests")
+}
+
+// Append-only support request replies (no edits or deletes).
+model SupportReply {
+  id             String   @id @db.VarChar(36)
+  requestId      String   @map("request_id") @db.VarChar(36)
+  organisationId String   @map("organisation_id") @db.VarChar(36)
+  authorId       String   @map("author_id") @db.VarChar(36)
+  body           String   @db.Text
+  createdAt      DateTime @map("created_at") @db.DateTime(3)
+
+  request      SupportRequest @relation(fields: [requestId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  organisation Organisation   @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  author       User           @relation("SupportReplyAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([requestId, createdAt], map: "ct_support_replies_req_created_idx")
+  @@index([organisationId], map: "ct_support_replies_organisation_id_idx")
+  @@map("ct_support_replies")
+}
