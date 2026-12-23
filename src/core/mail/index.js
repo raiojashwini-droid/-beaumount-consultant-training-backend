@@ -34,11 +34,11 @@ async function sendInviteEmail({ to, token }) {
   const link = `${env.appBaseUrl}/#/accept-invite?token=${encodeURIComponent(token)}`;
   return sendMail({
     to,
-    subject: 'Your Beaumont Consulting Portal invitation',
+    subject: 'Your Beaumont Consulting & Training invitation',
     text: [
       'Hello,',
       '',
-      'You have been invited to set up your account on the Beaumont Consulting Portal.',
+      'You have been invited to set up your account on Beaumont Consulting & Training.',
       `Accept your invitation here: ${link}`,
       '',
       'This link is single-use and expires in 7 days.',
@@ -51,11 +51,11 @@ async function sendPasswordResetEmail({ to, token }) {
   const link = `${env.appBaseUrl}/#/reset-password?token=${encodeURIComponent(token)}`;
   return sendMail({
     to,
-    subject: 'Reset your Beaumont Consulting Portal password',
+    subject: 'Reset your Beaumont Consulting & Training password',
     text: [
       'Hello,',
       '',
-      'A password reset was requested for your Beaumont Consulting Portal account.',
+      'A password reset was requested for your Beaumont Consulting & Training account.',
       `Reset your password here: ${link}`,
       '',
       'This link is single-use and expires in 1 hour.',
@@ -69,7 +69,7 @@ async function sendNotificationEmail({ to, title, linkPath, subject, text, html,
   const link = `${env.appBaseUrl}/#${normalizedPath}`;
   return sendMail({
     to,
-    subject: subject || 'Beaumont Consulting Portal notification',
+    subject: subject || 'Beaumont Consulting & Training notification',
     text: text || [
       'Hello,',
       '',

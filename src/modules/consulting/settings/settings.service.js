@@ -12,7 +12,7 @@ function defaultNotificationMap() {
 
 function getDefaults() {
   return {
-    portalName: 'Beaumont Consulting Portal',
+    portalName: 'Beaumont Consulting & Training',
     supportEmail: 'support@beaumont-consulting.example',
     defaultNotificationPreferences: defaultNotificationMap(),
     documentUploadLimits: { maxFileSizeBytes: 26214400, maxFilesPerRequest: 5 },

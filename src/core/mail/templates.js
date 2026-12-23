@@ -478,10 +478,10 @@ function buildTemplateByKind(kind, data = {}) {
       return managerComplianceNotificationTemplate(data);
     default:
       return renderBrandedEmail({
-        subject: data.subject || 'Beaumont Consulting Portal notification',
+        subject: data.subject || 'Beaumont Consulting & Training notification',
         heading: data.heading || 'Portal Notification',
         greeting: data.recipientName ? `Hello ${data.recipientName},` : 'Hello,',
-        paragraphs: [data.title || 'You have a new notification in the Beaumont Consulting Portal.'],
+        paragraphs: [data.title || 'You have a new notification in Beaumont Consulting & Training.'],
         ctaLabel: 'Sign In to Portal',
         ctaUrl: safePortalUrl(data.linkPath || '/training'),
       });

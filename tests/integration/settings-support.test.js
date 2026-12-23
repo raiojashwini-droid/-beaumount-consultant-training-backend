@@ -30,7 +30,7 @@ test('settings & user preferences: defaults, validation, audit, privilege bounda
   // Admin reads defaults.
   const defRes = await ctx.as('admin').get('/admin/settings');
   assert.equal(defRes.status, 200);
-  assert.equal(defRes.body.data.portalName, 'Beaumont Consulting Portal');
+  assert.equal(defRes.body.data.portalName, 'Beaumont Consulting & Training');
   assert.equal(defRes.body.data.sessionLength.expiresInHours, 8);
 
   // Unknown key or unknown notification type rejected with 422.
