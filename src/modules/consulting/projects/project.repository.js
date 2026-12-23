@@ -27,11 +27,17 @@ const PROJECT_FROM = sql`ct_projects p
   LEFT JOIN ct_users c ON c.id = p.consultant_id`;
 const PROJECT_SELECT = sql`p.*, o.name AS organisation_name, c.full_name AS consultant_name`;
 
-async function list(scope, { page, pageSize, organisationId, status }) {
+async function list(scope, { page, pageSize, organisationId, status, search }) {
+  let searchPart = empty;
+  if (search) {
+    const pattern = db.likeContains(search.toLowerCase());
+    searchPart = sql`(LOWER(p.title) LIKE ${pattern} ESCAPE '!' OR LOWER(COALESCE(p.description, '')) LIKE ${pattern} ESCAPE '!')`;
+  }
   const filter = db.and(
     visibleProjectFilter(scope),
     organisationId ? sql`p.organisation_id = ${organisationId}` : empty,
     status ? sql`p.status = ${status}` : empty,
+    searchPart,
   );
   return db.paginate({ select: PROJECT_SELECT, from: PROJECT_FROM, filter, orderBy: sql`p.updated_at DESC` }, { page, pageSize });
 }

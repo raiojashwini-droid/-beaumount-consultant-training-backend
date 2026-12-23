@@ -1,0 +1,45 @@
+{
+  "name": "beaumont-platform-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Beaumont platform backend - Consulting & Training module (standalone build pending integration with the existing platform)",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "migrate": "prisma migrate dev",
+    "migrate:deploy": "prisma migrate deploy",
+    "migrate:status": "prisma migrate status",
+    "prisma:generate": "prisma generate",
+    "prisma:validate": "prisma validate",
+    "prisma:studio": "prisma studio",
+    "db:seed": "node prisma/seed.js",
+    "test:db:prepare": "node tests/helpers/prepare-test-db.js",
+    "test": "node tests/helpers/prepare-test-db.js && node --test --test-concurrency=1 \"tests/**/*.test.js\"",
+    "create-super-admin": "node src/scripts/create-super-admin.js"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.3",
+    "bcryptjs": "^3.0.3",
+    "exceljs": "^4.4.0",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "nodemailer": "^10.6.10",
+    "pdfkit": "^0.21.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "prisma": "^6.19.3",
+    "supertest": "^7.3.2"
+  },
+  "overrides": {
+    "unzipper": "0.12.5",
+    "uuid": "11.1.1",
+    "glob": "14.0.6"
+  }
+}

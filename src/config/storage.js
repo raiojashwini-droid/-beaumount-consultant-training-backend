@@ -638,8 +638,8 @@ async function writeFile(organisationId, extension, buffer, options = {}) {
 }
 
 /** Open a safe, verified read stream for an authenticated download. */
-async function openReadStream(storageKey, expectedOrganisationId) {
-  return getStorageDriver().openReadStream(storageKey, expectedOrganisationId);
+async function openReadStream(storageKey, expectedOrganisationId, options) {
+  return getStorageDriver().openReadStream(storageKey, expectedOrganisationId, options);
 }
 
 /**

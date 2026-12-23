@@ -188,9 +188,12 @@ class S3StorageDriver {
     return true;
   }
 
-  async openReadStream(storageKey, expectedOrganisationId) {
+  async openReadStream(storageKey, expectedOrganisationId, options = {}) {
     const objectKey = this._assertKey(storageKey, expectedOrganisationId);
-    const res = await this._send('GET', objectKey);
+    // D1-MP9: optional inclusive byte range (HTTP Range playback). Without options the request is unchanged.
+    const hasRange = Number.isInteger(options.start) && options.start >= 0;
+    const rangeEnd = hasRange && Number.isInteger(options.end) && options.end >= options.start ? options.end : '';
+    const res = await this._send('GET', objectKey, hasRange ? { headers: { Range: `bytes=${options.start}-${rangeEnd}` } } : {});
     if (res.status === 404) throw AppError.notFound();
     if (!res.ok) throw new Error(`S3 GET failed with status ${res.status}`);
     if (res.body && typeof res.body.getReader === 'function') {

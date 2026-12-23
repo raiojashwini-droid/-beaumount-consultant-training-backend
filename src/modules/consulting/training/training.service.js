@@ -4,13 +4,22 @@ const db = require('../../../database/db');
 const AppError = require('../../../core/errors/AppError');
 const { assertOrgInScope } = require('../../../core/middleware/authorize');
 const { audit } = require('../../../core/middleware/auditLogger');
-const { newId, nowSql, toDto, compact } = require('../../../core/utils');
+const { newId, nowSql, todaySql, toDto, compact } = require('../../../core/utils');
 const documentRepo = require('../documents/document.repository');
 const documentService = require('../documents/document.service');
 const notificationService = require('../notifications/notification.service');
 const repo = require('./training.repository');
+const lmsService = require('./training.lms.service');
+const certificateService = require('../certificates/certificate.service');
+const certificateLifecycle = require('../certificates/certificate.lifecycle');
+const assignmentProgress = require('../training-assignments/assignment.progress');
 
-const COURSE_COLS = ['id', 'title', 'description', 'learning_objectives', 'category', 'duration_minutes', 'status', 'created_by', 'created_at', 'updated_at'];
+const COURSE_COLS = [
+  'id', 'code', 'title', 'description', 'learning_objectives', 'category', 'category_id', 'category_name',
+  'course_type', 'is_mandatory', 'difficulty_level', 'prerequisite_course_id', 'duration_minutes',
+  'status', 'created_by', 'updated_by', 'published_at', 'archived_at', 'created_at', 'updated_at',
+  'certificate_validity_months',
+];
 const SESSION_COLS = [
   'id', 'organisation_id', 'organisation_name', 'course_id', 'course_title', 'course_category', 'duration_minutes',
   'trainer_id', 'trainer_name', 'starts_at', 'ends_at', 'location', 'capacity', 'status', 'created_at', 'updated_at',
@@ -20,7 +29,11 @@ const MATERIAL_COLS = ['id', 'title', 'visibility', 'current_version_id', 'curre
 const isUniqueError = (err) => db.isDuplicateKeyError(err);
 
 const toUtcSql = (iso) => nowSql(new Date(iso));
-const courseToApi = (row) => toDto(row, COURSE_COLS);
+function courseToApi(row) {
+  const dto = toDto(row, COURSE_COLS);
+  if (dto) dto.isMandatory = Boolean(dto.isMandatory);
+  return dto;
+}
 const sessionToApi = (row) => toDto(row, SESSION_COLS);
 const materialToApi = (row) => toDto(row, MATERIAL_COLS);
 
@@ -39,61 +52,179 @@ function bookingToApi(row) {
 
 // ---- Courses ----------------------------------------------------------------------------------
 
+async function resolveCourseCategory(categoryId, categoryName, c = null) {
+  if (!categoryId) return { categoryId: categoryId === null ? null : undefined, category: categoryName };
+  const cat = await db.findOne('ct_course_categories', { id: categoryId, is_active: true }, c);
+  if (!cat) {
+    throw AppError.validation([{ field: 'body.categoryId', message: 'Category must be an active course category' }]);
+  }
+  return { categoryId: cat.id, category: categoryName !== undefined ? categoryName : cat.name };
+}
+
+async function assertNoPrerequisiteCycle(courseId, prerequisiteCourseId, c = null) {
+  if (!prerequisiteCourseId) return;
+  if (courseId && prerequisiteCourseId === courseId) {
+    throw AppError.validation([{ field: 'body.prerequisiteCourseId', message: 'A course cannot be its own prerequisite' }]);
+  }
+  const target = await db.findOne('ct_courses', { id: prerequisiteCourseId }, c);
+  if (!target) {
+    throw AppError.validation([{ field: 'body.prerequisiteCourseId', message: 'Prerequisite course does not exist' }]);
+  }
+  if (!courseId) return;
+  let cursor = target.prerequisite_course_id;
+  const seen = new Set([prerequisiteCourseId]);
+  while (cursor) {
+    if (cursor === courseId) {
+      throw AppError.conflict('Prerequisite assignment would create a circular dependency');
+    }
+    if (seen.has(cursor)) break;
+    seen.add(cursor);
+    const next = await db.first(db.sql`SELECT prerequisite_course_id FROM ct_courses WHERE id = ${cursor} LIMIT 1`, c);
+    cursor = next?.prerequisite_course_id ?? null;
+  }
+}
+
 async function listCourses(query, opts) {
   const { rows, meta } = await repo.listCourses(query, opts);
   return { data: rows.map(courseToApi), meta };
 }
 
 async function getCourse(courseId, { activeOnly = false } = {}) {
-  const row = await db.findOne('ct_courses', { id: courseId, status: activeOnly ? 'active' : undefined });
+  const row = await repo.findCourseById(courseId, { activeOnly });
   if (!row) throw AppError.notFound();
   return courseToApi(row);
 }
 
+async function getCourseDetail(scope, courseId, { isClient = false } = {}) {
+  const course = await getCourse(courseId, { activeOnly: isClient });
+  const curriculum = await lmsService.buildCourseCurriculum(scope, courseId, {
+    publishedOnly: isClient,
+    isClient,
+  });
+  return { ...course, ...curriculum };
+}
+
 async function createCourse(req, body) {
+  const resolvedCat = await resolveCourseCategory(body.categoryId, body.category);
+  await assertNoPrerequisiteCycle(null, body.prerequisiteCourseId);
+
   const id = newId();
   const now = nowSql();
-  await db.transaction(async (trx) => {
-    await db.insert('ct_courses', {
-      id,
-      title: body.title,
-      description: body.description ?? null,
-      learning_objectives: body.learningObjectives ?? null,
-      category: body.category ?? null,
-      duration_minutes: body.durationMinutes ?? null,
-      status: body.status || 'active',
-      created_by: req.principal.id,
-      created_at: now,
-      updated_at: now,
-    }, trx);
-    await audit(req, { action: 'training.course_created', entityType: 'course', entityId: id }, trx);
-  });
+  const status = body.status || 'active';
+  try {
+    await db.transaction(async (trx) => {
+      await db.insert('ct_courses', {
+        id,
+        code: body.code ?? null,
+        title: body.title,
+        description: body.description ?? null,
+        learning_objectives: body.learningObjectives ?? null,
+        category: resolvedCat.category ?? null,
+        category_id: resolvedCat.categoryId ?? null,
+        course_type: body.courseType || 'general',
+        is_mandatory: body.isMandatory ?? (body.courseType === 'mandatory'),
+        difficulty_level: body.difficultyLevel ?? null,
+        prerequisite_course_id: body.prerequisiteCourseId ?? null,
+        duration_minutes: body.durationMinutes ?? null,
+        certificate_validity_months: body.certificateValidityMonths ?? null,
+        status,
+        created_by: req.principal.id,
+        updated_by: req.principal.id,
+        published_at: status === 'active' ? now : null,
+        archived_at: status === 'archived' ? now : null,
+        created_at: now,
+        updated_at: now,
+      }, trx);
+      await audit(req, {
+        action: 'training.course_created',
+        entityType: 'course',
+        entityId: id,
+        metadata: { code: body.code ?? null, status, courseType: body.courseType || 'general' },
+      }, trx);
+    });
+  } catch (err) {
+    if (isUniqueError(err)) throw AppError.conflict('A course with this code already exists');
+    throw err;
+  }
   return getCourse(id);
 }
 
 async function updateCourse(req, courseId, body) {
   const existing = await db.findOne('ct_courses', { id: courseId }, null);
   if (!existing) throw AppError.notFound();
+  const resolvedCat = body.categoryId !== undefined
+    ? await resolveCourseCategory(body.categoryId, body.category)
+    : { categoryId: undefined, category: body.category };
+  if (body.prerequisiteCourseId !== undefined) {
+    await assertNoPrerequisiteCycle(courseId, body.prerequisiteCourseId);
+  }
+  const now = nowSql();
   const patch = compact({
+    code: body.code,
     title: body.title,
     description: body.description,
     learning_objectives: body.learningObjectives,
-    category: body.category,
+    category: resolvedCat.category,
+    category_id: resolvedCat.categoryId,
+    course_type: body.courseType,
+    is_mandatory: body.isMandatory,
+    difficulty_level: body.difficultyLevel,
+    prerequisite_course_id: body.prerequisiteCourseId,
     duration_minutes: body.durationMinutes,
+    certificate_validity_months: body.certificateValidityMonths,
     status: body.status,
-    updated_at: nowSql(),
+    published_at: body.status === 'active' ? (existing.published_at || now) : undefined,
+    archived_at: body.status === 'archived' ? now : (body.status && body.status !== 'archived' ? null : undefined),
+    updated_by: req.principal.id,
+    updated_at: now,
   });
+  try {
+    await db.transaction(async (trx) => {
+      await db.update('ct_courses', { id: courseId }, patch, trx);
+      await audit(req, {
+        action: 'training.course_updated',
+        entityType: 'course',
+        entityId: courseId,
+        metadata: { fields: Object.keys(patch).filter((k) => !['updated_at', 'updated_by'].includes(k)) },
+      }, trx);
+    });
+  } catch (err) {
+    if (isUniqueError(err)) throw AppError.conflict('A course with this code already exists');
+    throw err;
+  }
+  return getCourse(courseId);
+}
+
+async function transitionCourseStatus(req, courseId, nextStatus, auditAction) {
+  const existing = await db.findOne('ct_courses', { id: courseId }, null);
+  if (!existing) throw AppError.notFound();
+  const now = nowSql();
+  const patch = {
+    status: nextStatus,
+    updated_by: req.principal.id,
+    updated_at: now,
+  };
+  if (nextStatus === 'active') {
+    patch.published_at = existing.published_at || now;
+    patch.archived_at = null;
+  } else if (nextStatus === 'archived') {
+    patch.archived_at = now;
+  }
   await db.transaction(async (trx) => {
     await db.update('ct_courses', { id: courseId }, patch, trx);
     await audit(req, {
-      action: 'training.course_updated',
+      action: auditAction,
       entityType: 'course',
       entityId: courseId,
-      metadata: { fields: Object.keys(patch).filter((k) => k !== 'updated_at') },
+      metadata: { from: existing.status, to: nextStatus },
     }, trx);
   });
   return getCourse(courseId);
 }
+
+const publishCourse = (req, courseId) => transitionCourseStatus(req, courseId, 'active', 'training.course_published');
+const unpublishCourse = (req, courseId) => transitionCourseStatus(req, courseId, 'draft', 'training.course_unpublished');
+const archiveCourse = (req, courseId) => transitionCourseStatus(req, courseId, 'archived', 'training.course_archived');
 
 // ---- Sessions ---------------------------------------------------------------------------------
 
@@ -117,7 +248,7 @@ async function getSession(scope, principal, sessionId) {
   if (!row) throw AppError.notFound();
   const [materials, bookings] = await Promise.all([
     repo.listMaterials(scope, sessionId),
-    repo.listBookingsForSession(sessionId),
+    repo.listBookingsForSession(sessionId, null, { onlyUserId: scope.restrictToSelfTraining ? scope.clientUserId : null }),
   ]);
   return {
     ...sessionToApi(row),
@@ -336,6 +467,8 @@ async function createBooking(req, sessionId, body) {
     }, trx);
   });
 
+  // D1-MP10: booking a session counts as training activity for the learner (best effort).
+  if (body.userId) await assignmentProgress.afterLearnerActivity({ userId: body.userId, courseId: session.course_id, req });
   const bookings = await repo.listBookingsForSession(sessionId);
   return bookingToApi(bookings.find((b) => b.id === id));
 }
@@ -375,17 +508,13 @@ async function recordAttendance(req, bookingId, attended) {
     }, trx);
   });
 
+  // D1-MP10: attendance may complete a session-based assignment (best effort).
+  if (booking.user_id) {
+    const session = await db.findOne('ct_training_sessions', { id: booking.session_id });
+    if (session) await assignmentProgress.afterLearnerActivity({ userId: booking.user_id, courseId: session.course_id, req });
+  }
   const bookings = await repo.listBookingsForSession(booking.session_id);
   return bookingToApi(bookings.find((b) => b.id === bookingId));
-}
-
-async function nextCertificateNumber(trx, year) {
-  const prefix = `BC-${year}-`;
-  const last = await db.first(db.sql`SELECT certificate_number FROM ct_certificates
-    WHERE certificate_number LIKE ${`${prefix}%`}
-    ORDER BY certificate_number DESC LIMIT 1 FOR UPDATE`, trx);
-  const seq = last ? Number(last.certificate_number.slice(prefix.length)) + 1 : 1;
-  return `${prefix}${String(seq).padStart(5, '0')}`;
 }
 
 async function issueCertificate(req, bookingId, body) {
@@ -399,8 +528,8 @@ async function issueCertificate(req, bookingId, body) {
     }
   }
 
-  const year = new Date().getUTCFullYear();
   let lastErr;
+  let issuedResult = null;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       await db.transaction(async (trx) => {
@@ -414,24 +543,22 @@ async function issueCertificate(req, bookingId, body) {
         const already = await db.findOne('ct_certificates', { booking_id: bookingId }, trx);
         if (already) throw AppError.conflict('A certificate has already been issued for this booking');
 
-        const certificateNumber = await nextCertificateNumber(trx, year);
-        const id = newId();
-        await db.insert('ct_certificates', {
-          id,
-          organisation_id: booking.organisation_id,
-          booking_id: bookingId,
-          certificate_number: certificateNumber,
-          issued_at: nowSql(),
-          document_id: body.documentId ?? null,
-        }, trx);
-        await audit(req, {
-          action: 'training.certificate_issued',
-          organisationId: booking.organisation_id,
-          entityType: 'training_certificate',
-          entityId: id,
-          metadata: { bookingId, certificateNumber, documentId: body.documentId ?? null },
-        }, trx);
+        const session = await db.findOne('ct_training_sessions', { id: booking.session_id }, trx);
+        const course = session ? await db.findOne('ct_courses', { id: session.course_id }, trx) : null;
+        const trainer = session?.trainer_id
+          ? await db.findOne('ct_users', { id: session.trainer_id }, trx, { columns: ['full_name'] })
+          : null;
+        const issuerName = trainer?.full_name || req.principal?.fullName || null;
+        issuedResult = await certificateService.issueSessionCertificate(trx, req, {
+          booking: locked, session, course, documentId: body.documentId ?? null, issuerName,
+        });
       });
+      await certificateService.finalizeIssuedCertificate(issuedResult, { req });
+      // D1-MP10: a session certificate completes the learner's open assignment (best effort).
+      if (booking.user_id) {
+        const session = await db.findOne('ct_training_sessions', { id: booking.session_id });
+        if (session) await assignmentProgress.afterLearnerActivity({ userId: booking.user_id, courseId: session.course_id, req });
+      }
       const bookings = await repo.listBookingsForSession(booking.session_id);
       return bookingToApi(bookings.find((b) => b.id === bookingId));
     } catch (err) {
@@ -445,29 +572,46 @@ async function issueCertificate(req, bookingId, body) {
   throw lastErr || AppError.conflict('Could not generate a unique certificate number; please retry');
 }
 
+/**
+ * Legacy-compatible list used by the existing learner/client certificate page. Covers session and
+ * e-learning certificates. Learners (restrictToSelfTraining) see only their own certificates.
+ */
 async function listClientCertificates(scope) {
+  const selfOnly = scope.restrictToSelfTraining ? db.sql` AND c.user_id = ${scope.clientUserId}` : db.empty;
   const rows = await db.query(db.sql`
     SELECT c.id, c.organisation_id, c.booking_id, c.certificate_number, c.issued_at, c.document_id,
+           c.expiry_date, c.revoked_at, c.superseded_by_certificate_id, c.source,
            s.id AS session_id, co.title AS course_title, u.full_name AS user_full_name, b.attendee_name
     FROM ct_certificates c
-    JOIN ct_training_bookings b ON b.id = c.booking_id
-    JOIN ct_training_sessions s ON s.id = b.session_id
-    JOIN ct_courses co ON co.id = s.course_id
-    LEFT JOIN ct_users u ON u.id = b.user_id
-    WHERE c.organisation_id = ${scope.organisationIds[0]}
+    LEFT JOIN ct_training_bookings b ON b.id = c.booking_id
+    LEFT JOIN ct_training_sessions s ON s.id = b.session_id
+    LEFT JOIN ct_courses co ON co.id = COALESCE(c.course_id, s.course_id)
+    LEFT JOIN ct_users u ON u.id = COALESCE(c.user_id, b.user_id)
+    WHERE c.organisation_id = ${scope.organisationIds[0]}${selfOnly}
     ORDER BY c.issued_at DESC`);
-  return rows.map((r) => ({
-    ...toDto(r, ['id', 'organisation_id', 'booking_id', 'session_id', 'course_title', 'certificate_number', 'document_id']),
-    issuedAt: toDto({ x_at: r.issued_at }, ['x_at']).xAt,
-    attendeeName: r.user_full_name || r.attendee_name || null,
-  }));
+  const today = todaySql();
+  const window = certificateLifecycle.readReminderConfig(process.env).expiringSoonDays;
+  return rows.map((r) => {
+    const expiresOn = r.expiry_date ? certificateLifecycle.toDateOnly(r.expiry_date) : null;
+    return {
+      ...toDto(r, ['id', 'organisation_id', 'booking_id', 'session_id', 'course_title', 'certificate_number', 'document_id', 'source']),
+      issuedAt: toDto({ x_at: r.issued_at }, ['x_at']).xAt,
+      expiresOn,
+      status: certificateLifecycle.deriveStatus(r, today, window),
+      attendeeName: r.user_full_name || r.attendee_name || null,
+    };
+  });
 }
 
 module.exports = {
   listCourses,
   getCourse,
+  getCourseDetail,
   createCourse,
   updateCourse,
+  publishCourse,
+  unpublishCourse,
+  archiveCourse,
   listSessions,
   getSession,
   createSession,

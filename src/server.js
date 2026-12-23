@@ -4,6 +4,7 @@ const env = require('./config/environment');
 const { createApp } = require('./app');
 const { getPrisma, closeDb } = require('./config/database');
 const { loadRolePermissionsFromDb } = require('./core/middleware/authorize');
+const scheduler = require('./modules/consulting/jobs/scheduler');
 
 let server;
 
@@ -20,6 +21,7 @@ async function start() {
 
   server = createApp().listen(env.port, () => {
     console.log(`Beaumont API listening on port ${env.port} (${env.nodeEnv})`);
+    scheduler.start();
   });
 
   server.on('error', async (err) => {
@@ -28,6 +30,7 @@ async function start() {
     } else {
       console.error(`Server failed to start: ${err.message}`);
     }
+    await scheduler.stop();
     await closeDb();
     process.exit(1);
   });
@@ -35,6 +38,7 @@ async function start() {
 
 async function shutdown(signal) {
   console.log(`${signal} received, shutting down`);
+  await scheduler.stop();
   if (!server) {
     await closeDb();
     process.exit(0);

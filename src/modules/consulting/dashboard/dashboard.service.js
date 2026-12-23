@@ -283,8 +283,12 @@ async function clientDashboard(principal, scope) {
 
   const [
     projects,
+    activeProjectsCount,
+    attentionProjectsCount,
+    recentUpdates,
     awaitingYou,
     upcoming,
+    documentsTotal,
     documentsAwaitingReview,
     actionsOutstanding,
     actionsOverdue,
@@ -297,11 +301,23 @@ async function clientDashboard(principal, scope) {
       WHERE ${projectRepo.visibleProjectFilter(scope)} AND p.status <> 'completed'
       ORDER BY p.expected_completion_date ASC
       LIMIT 10`)),
+    gated(can('projects'), () => count.projects(sql`p.status NOT IN ('completed', 'on_hold')`)),
+    gated(can('projects'), () => count.projects(sql`(p.status IN ('awaiting_client_information', 'awaiting_client_approval') OR (p.expected_completion_date < ${today} AND p.status NOT IN ('completed', 'on_hold')))`)),
+    gated(can('projects'), () => db.query(sql`
+      SELECT pu.id, pu.project_id, dp.title AS project_title, pu.author_id, u.full_name AS author_name,
+             pu.body, pu.progress_percent, pu.created_at
+      FROM ct_project_updates pu
+      JOIN ct_projects dp ON dp.id = pu.project_id
+      JOIN ct_users u ON u.id = pu.author_id
+      WHERE ${projectRepo.visibleProjectFilter(scope, 'dp')} AND pu.visible_to_client = TRUE
+      ORDER BY pu.created_at DESC, pu.id DESC
+      LIMIT 10`)),
     gated(can('deliverables'), () => deliverableList(sql`d.status IN ('submitted_for_review', 'awaiting_client_feedback')`)),
     gated(can('deliverables'), () => deliverableList(
       sql`d.due_date BETWEEN ${today} AND ${todaySql(UPCOMING_DAYS)}`,
       sql`d.status NOT IN (${join(DONE_DELIVERABLE)})`,
     )),
+    gated(can('documents'), () => countWhere(sql`ct_documents d`, documentRepo.visibleDocumentFilter(scope))),
     gated(can('documents'), () => documentsAwaitingReviewCount(scope)),
     gated(can('actions'), () => count.openActions()),
     gated(can('actions'), () => count.openActions(sql`a.due_date < ${today}`)),
@@ -310,14 +326,17 @@ async function clientDashboard(principal, scope) {
   ]);
 
   const deliverableDto = (d) => toDto(d, ['id', 'title', 'project_id', 'project_title', 'status', 'due_date']);
+  const updateDto = (u) => toDto(u, ['id', 'project_id', 'project_title', 'author_id', 'author_name', 'body', 'progress_percent', 'created_at']);
   return {
     welcomeName: principal.fullName,
     organisation: org ? { id: org.id, name: org.name, status: org.status, logoDocumentId: org.logo_document_id } : null,
+    projectsSummary: can('projects') ? { active: activeProjectsCount, requiringAttention: attentionProjectsCount } : null,
     activeProjects: projects && projects.map((p) => toDto(p, ['id', 'title', 'status', 'progress_percent', 'expected_completion_date'])),
+    recentUpdates: recentUpdates && recentUpdates.map(updateDto),
     deliverablesAwaitingYourReview: awaitingYou && awaitingYou.map(deliverableDto),
     upcomingDeadlines: upcoming && upcoming.map(deliverableDto),
     upcomingDeadlinesDays: UPCOMING_DAYS,
-    documents: can('documents') ? { awaitingReview: documentsAwaitingReview } : null,
+    documents: can('documents') ? { total: documentsTotal, awaitingReview: documentsAwaitingReview } : null,
     actions: can('actions') ? { outstanding: actionsOutstanding, overdue: actionsOverdue } : null,
     meetings: can('meetings') ? { upcoming: upcomingMeetings } : null,
     training,

@@ -18,6 +18,10 @@ const COLUMNS = [
   'status', 'due_date', 'completed_date', 'created_at', 'updated_at',
 ];
 const FEEDBACK_COLUMNS = ['id', 'deliverable_id', 'user_id', 'user_name', 'decision', 'comment', 'document_version_id', 'created_at'];
+const LINKED_DOC_COLUMNS = [
+  'id', 'title', 'category', 'visibility', 'current_version_id', 'current_version_number',
+  'original_filename', 'extension', 'mime_type', 'size_bytes', 'updated_at',
+];
 const DONE = ['approved', 'completed'];
 
 const toApi = (row) => toDto(row, COLUMNS);
@@ -35,7 +39,7 @@ const DELIVERABLE_FROM = sql`ct_deliverables d
   LEFT JOIN ct_users c ON c.id = d.consultant_id`;
 const DELIVERABLE_SELECT = sql`d.*, dp.title AS project_title, c.full_name AS consultant_name`;
 
-async function list(scope, { page, pageSize, projectId, organisationId, status, overdue }) {
+async function list(scope, { page, pageSize, projectId, organisationId, status, overdue, awaitingReview }) {
   const today = todaySql();
   const filter = db.and(
     visibleDeliverableFilter(scope),
@@ -44,6 +48,8 @@ async function list(scope, { page, pageSize, projectId, organisationId, status, 
     status ? sql`d.status = ${status}` : empty,
     overdue === true ? sql`d.due_date < ${today} AND d.status NOT IN (${db.join(DONE)})` : empty,
     overdue === false ? sql`(d.due_date IS NULL OR d.due_date >= ${today} OR d.status IN (${db.join(DONE)}))` : empty,
+    awaitingReview === true ? sql`d.status IN (${db.join(C.DELIVERABLE_CLIENT_REVIEWABLE)})` : empty,
+    awaitingReview === false ? sql`d.status NOT IN (${db.join(C.DELIVERABLE_CLIENT_REVIEWABLE)})` : empty,
   );
   const { rows, meta } = await db.paginate(
     { select: DELIVERABLE_SELECT, from: DELIVERABLE_FROM, filter, orderBy: sql`d.due_date ASC, d.created_at DESC` },
@@ -61,13 +67,30 @@ async function findOr404(scope, id) {
 
 async function get(scope, id) {
   const row = await findOr404(scope, id);
-  const feedback = await db.query(sql`
-    SELECT f.*, u.full_name AS user_name
-    FROM ct_deliverable_feedback f
-    JOIN ct_users u ON u.id = f.user_id
-    WHERE f.deliverable_id = ${id}
-    ORDER BY f.created_at ASC`);
-  return { ...toApi(row), feedback: feedback.map((f) => toDto(f, FEEDBACK_COLUMNS)) };
+  const [feedback, linkedDocs] = await Promise.all([
+    db.query(sql`
+      SELECT f.*, u.full_name AS user_name
+      FROM ct_deliverable_feedback f
+      JOIN ct_users u ON u.id = f.user_id
+      WHERE f.deliverable_id = ${id}
+      ORDER BY f.created_at ASC`),
+    db.query(sql`
+      SELECT d.id, d.title, d.category, d.visibility, d.current_version_id, d.current_version_number,
+             cv.original_filename, cv.extension, cv.mime_type, cv.size_bytes, d.updated_at
+      FROM ct_documents d
+      LEFT JOIN ct_document_versions cv ON cv.id = d.current_version_id
+      WHERE ${documentRepo.visibleDocumentFilter(scope, 'd')} AND d.deliverable_id = ${id}
+      ORDER BY d.updated_at DESC`),
+  ]);
+  return {
+    ...toApi(row),
+    feedback: feedback.map((f) => toDto(f, FEEDBACK_COLUMNS)),
+    documents: linkedDocs.map((doc) => {
+      const dto = toDto(doc, LINKED_DOC_COLUMNS);
+      if (dto && dto.sizeBytes != null) dto.sizeBytes = Number(dto.sizeBytes);
+      return dto;
+    }),
+  };
 }
 
 function toRow(b) {

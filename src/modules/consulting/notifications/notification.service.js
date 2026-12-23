@@ -32,6 +32,29 @@ function isEmailEnabledForType(type) {
   return list.includes('*') || list.includes(type);
 }
 
+/**
+ * D1-MP10: users who explicitly turned email OFF for `type` in their own preferences
+ * (PATCH /me/preferences stores only the keys a user changed). No stored choice means the
+ * operator switch NOTIFICATION_EMAIL_TYPES decides, exactly as before. In-app notifications are
+ * never affected: preferences cover email only.
+ */
+async function emailOptedOutUserIds(c, userIds, type) {
+  const ids = [...new Set((userIds || []).filter(Boolean))];
+  if (!ids.length) return new Set();
+  const rows = await db.findMany('ct_user_preferences', { user_id: ids }, c, { columns: ['user_id', 'notification_email_json'] });
+  const out = new Set();
+  for (const row of rows) {
+    let parsed = null;
+    try {
+      parsed = JSON.parse(row.notification_email_json);
+    } catch {
+      parsed = null;
+    }
+    if (parsed && typeof parsed === 'object' && parsed[type] === false) out.add(row.user_id);
+  }
+  return out;
+}
+
 async function dispatchEmails(pendingEmails = []) {
   if (!pendingEmails.length) return;
   for (const item of pendingEmails) {
@@ -58,6 +81,8 @@ async function dispatchEmails(pendingEmails = []) {
  * @param {string|null} [payload.dedupeDate]     Optional UTC "YYYY-MM-DD" for daily idempotent jobs.
  * @param {string|null} [payload.excludeUserId]  Actor to omit (so users aren't notified of their own action).
  * @param {boolean} [payload.deferEmail]         Force returning pendingEmails even outside a transaction.
+ * @param {boolean} [payload.respectEmailPreferences] D1-MP10: skip the email (never the in-app row) for
+ *        recipients who explicitly opted out of this type; they are returned in `emailOptedOutUserIds`.
  */
 async function notify(trx, {
   userIds,
@@ -69,15 +94,16 @@ async function notify(trx, {
   dedupeDate = null,
   excludeUserId = null,
   deferEmail = false,
+  respectEmailPreferences = false,
 }) {
   if (!VALID_TYPES.has(type)) {
     throw new Error(`Unknown notification type: ${type}`);
   }
   const uniqueIds = [...new Set((userIds || []).filter((id) => id && id !== excludeUserId))];
-  if (!uniqueIds.length) return { created: 0, skippedDuplicates: 0, pendingEmails: [] };
+  if (!uniqueIds.length) return { created: 0, skippedDuplicates: 0, pendingEmails: [], emailOptedOutUserIds: [] };
 
   const activeUsers = await db.findMany('ct_users', { id: uniqueIds, status: 'active' }, trx, { columns: ['id', 'email'] });
-  if (!activeUsers.length) return { created: 0, skippedDuplicates: 0, pendingEmails: [] };
+  if (!activeUsers.length) return { created: 0, skippedDuplicates: 0, pendingEmails: [], emailOptedOutUserIds: [] };
 
   const existingIds = await repo.existingDedupeUserIds(trx, {
     organisationId,
@@ -89,13 +115,16 @@ async function notify(trx, {
 
   const toInsert = activeUsers.filter((u) => !existingIds.has(u.id));
   const skippedDuplicates = activeUsers.length - toInsert.length;
-  if (!toInsert.length) return { created: 0, skippedDuplicates, pendingEmails: [] };
+  if (!toInsert.length) return { created: 0, skippedDuplicates, pendingEmails: [], emailOptedOutUserIds: [] };
 
   const now = nowSql();
   const safeTitle = String(title).slice(0, 200);
   const safeLink = String(linkPath).startsWith('/') ? String(linkPath).slice(0, 500) : `/${String(linkPath).slice(0, 499)}`;
   const emailEnabled = isEmailEnabledForType(type);
   const pendingEmails = [];
+  const optedOut = emailEnabled && respectEmailPreferences
+    ? await emailOptedOutUserIds(trx, toInsert.map((u) => u.id), type)
+    : new Set();
 
   for (const user of toInsert) {
     await repo.insertRow(trx, {
@@ -111,18 +140,19 @@ async function notify(trx, {
       created_at: now,
     }, { ignoreConflicts: Boolean(dedupeDate) });
 
-    if (emailEnabled && user.email) {
+    if (emailEnabled && user.email && !optedOut.has(user.id)) {
       pendingEmails.push({ to: user.email, title: safeTitle, linkPath: safeLink });
     }
   }
 
+  const emailOptedOut = [...optedOut];
   const isTrx = Boolean(trx);
   if (!isTrx && !deferEmail && pendingEmails.length) {
     await dispatchEmails(pendingEmails);
-    return { created: toInsert.length, skippedDuplicates, pendingEmails: [] };
+    return { created: toInsert.length, skippedDuplicates, pendingEmails: [], emailOptedOutUserIds: emailOptedOut };
   }
 
-  return { created: toInsert.length, skippedDuplicates, pendingEmails };
+  return { created: toInsert.length, skippedDuplicates, pendingEmails, emailOptedOutUserIds: emailOptedOut };
 }
 
 // ---- Tenant-scoped recipient resolvers ----------------------------------------------------------
@@ -215,6 +245,7 @@ module.exports = {
   notify,
   dispatchEmails,
   isEmailEnabledForType,
+  emailOptedOutUserIds,
   staffRecipientsForOrg,
   clientRecipientsForOrg,
   trainingSessionRecipients,

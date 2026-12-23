@@ -142,9 +142,14 @@ const config = Object.freeze({
   mail: Object.freeze({
     host: (process.env.MAIL_HOST || '').trim(),
     port: Number(process.env.MAIL_PORT || 587),
+    secure: process.env.MAIL_SECURE === '1' || process.env.MAIL_SECURE === 'true' || Number(process.env.MAIL_PORT || 587) === 465,
+    tlsRejectUnauthorized: !['0', 'false'].includes(String(process.env.MAIL_TLS_REJECT_UNAUTHORIZED ?? '1').trim().toLowerCase()),
+    timeoutMs: Math.max(1000, Number.parseInt(process.env.MAIL_TIMEOUT_MS || '15000', 10) || 15000),
     user: process.env.MAIL_USER || '',
     pass: process.env.MAIL_PASS || '',
     from: (process.env.MAIL_FROM || 'no-reply@beaumont-consulting.example').trim(),
+    replyTo: (process.env.MAIL_REPLY_TO || '').trim(),
+    supportEmail: (process.env.SUPPORT_EMAIL || 'support@beaumont-consulting.example').trim(),
     consoleShowBody: ['1', 'true'].includes(String(process.env.MAIL_CONSOLE_SHOW_BODY || '').trim().toLowerCase()),
     notificationEmailTypes: Object.freeze(
       String(process.env.NOTIFICATION_EMAIL_TYPES || '')
@@ -152,6 +157,33 @@ const config = Object.freeze({
         .map((s) => s.trim())
         .filter(Boolean),
     ),
+  }),
+  emailDelivery: Object.freeze({
+    maxAttempts: Math.min(20, Math.max(1, Number.parseInt(process.env.EMAIL_RETRY_MAX_ATTEMPTS || '5', 10) || 5)),
+    retryBaseMinutes: Math.min(1440, Math.max(1, Number.parseInt(process.env.EMAIL_RETRY_BASE_MINUTES || '5', 10) || 5)),
+    retryMaxMinutes: Math.min(10080, Math.max(5, Number.parseInt(process.env.EMAIL_RETRY_MAX_MINUTES || '360', 10) || 360)),
+    batchSize: Math.min(500, Math.max(1, Number.parseInt(process.env.EMAIL_RETRY_BATCH_SIZE || '100', 10) || 100)),
+  }),
+  certificatePdf: Object.freeze({
+    autoGenerate: !['0', 'false', 'no'].includes(String(process.env.CERTIFICATE_PDF_AUTO_GENERATE ?? '1').trim().toLowerCase()),
+    maxAttempts: Math.min(20, Math.max(1, Number.parseInt(process.env.CERTIFICATE_PDF_MAX_ATTEMPTS || '5', 10) || 5)),
+    retryBaseMinutes: Math.min(1440, Math.max(1, Number.parseInt(process.env.CERTIFICATE_PDF_RETRY_BASE_MINUTES || '5', 10) || 5)),
+    retryMaxMinutes: Math.min(10080, Math.max(5, Number.parseInt(process.env.CERTIFICATE_PDF_RETRY_MAX_MINUTES || '240', 10) || 240)),
+    batchSize: Math.min(500, Math.max(1, Number.parseInt(process.env.CERTIFICATE_PDF_BATCH_SIZE || '50', 10) || 50)),
+  }),
+  cron: Object.freeze({
+    enabled: ['1', 'true', 'yes'].includes(String(process.env.CRON_ENABLED || '0').trim().toLowerCase()),
+    timezone: (process.env.CRON_TIMEZONE || 'UTC').trim() || 'UTC',
+    lockTtlMinutes: Math.min(120, Math.max(1, Number.parseInt(process.env.CRON_LOCK_TTL_MINUTES || '30', 10) || 30)),
+    managerDigestWindowDays: Math.min(365, Math.max(1, Number.parseInt(process.env.MANAGER_COMPLIANCE_DIGEST_WINDOW_DAYS || '30', 10) || 30)),
+    schedules: Object.freeze({
+      certificate_expiry_reminders: (process.env.CRON_SCHEDULE_CERT_EXPIRY || '0 7 * * *').trim(),
+      certificate_renewal_reminders: (process.env.CRON_SCHEDULE_CERT_RENEWAL || '30 7 * * *').trim(),
+      mandatory_training_reminders: (process.env.CRON_SCHEDULE_TRAINING_DUE || '0 8 * * *').trim(),
+      overdue_training_notifications: (process.env.CRON_SCHEDULE_TRAINING_OVERDUE || '30 8 * * *').trim(),
+      certificate_pdf_retry: (process.env.CRON_SCHEDULE_CERT_PDF_RETRY || '*/15 * * * *').trim(),
+      email_delivery_retry: (process.env.CRON_SCHEDULE_EMAIL_RETRY || '*/5 * * * *').trim(),
+    }),
   }),
   storageRoot: process.env.STORAGE_ROOT || './private-storage',
   validateProductionConfig,

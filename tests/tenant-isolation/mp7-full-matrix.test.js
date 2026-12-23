@@ -118,10 +118,10 @@ test('mp7: cross-tenant IDOR blocked across every consulting module (Client A ->
   assert.equal((await consA.get(`/admin/support/requests/${orgBData.ticketId}`)).status, 404);
 });
 
-test('mp7: 8-role matrix strictly enforces permissions across settings, support, audit, reports, and admin/client separation', async () => {
-  // Confirm exact 8 roles exist in authorize.js
+test('mp7: 9-role matrix strictly enforces permissions across settings, support, audit, reports, and admin/client separation', async () => {
+  // Confirm exact 9 roles exist in authorize.js (4 staff + 5 client including client_learner)
   assert.deepEqual(Object.keys(STAFF_PERMISSIONS).sort(), ['admin', 'consultant', 'super_admin', 'trainer']);
-  assert.deepEqual(Object.keys(CLIENT_PERMISSIONS).sort(), ['client_admin', 'client_director', 'client_manager', 'client_training_coordinator']);
+  assert.deepEqual(Object.keys(CLIENT_PERMISSIONS).sort(), ['client_admin', 'client_director', 'client_learner', 'client_manager', 'client_training_coordinator']);
 
   // Settings & Audit logs (per authorize.js: super_admin & admin hold settings.read/settings.write)
   assert.equal((await ctx.as('superAdmin').get('/admin/settings')).status, 200);

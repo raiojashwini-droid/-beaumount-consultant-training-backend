@@ -26,6 +26,7 @@ const listFilters = {
   projectId: uuid.optional(),
   status: z.enum(C.DELIVERABLE_STATUSES).optional(),
   overdue: z.enum(['true', 'false']).transform((s) => s === 'true').optional(),
+  awaitingReview: z.enum(['true', 'false']).transform((s) => s === 'true').optional(),
 };
 
 const feedback = z

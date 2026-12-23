@@ -185,9 +185,15 @@ class LocalStorageDriver {
     }
   }
 
-  async openReadStream(storageKey, expectedOrganisationId) {
+  async openReadStream(storageKey, expectedOrganisationId, options = {}) {
     const { fullPath } = await this._resolveSafePath(storageKey, expectedOrganisationId, { mustExist: true });
-    return fs.createReadStream(fullPath, { flags: 'r' });
+    const streamOptions = { flags: 'r' };
+    // D1-MP9: optional inclusive byte range (HTTP Range playback). Without options the behaviour is unchanged.
+    if (Number.isInteger(options.start) && options.start >= 0) {
+      streamOptions.start = options.start;
+      if (Number.isInteger(options.end) && options.end >= options.start) streamOptions.end = options.end;
+    }
+    return fs.createReadStream(fullPath, streamOptions);
   }
 
   async remove(storageKey, expectedOrganisationId) {

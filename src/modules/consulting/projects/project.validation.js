@@ -23,7 +23,12 @@ const updateProject = z
   .refine((v) => Object.keys(v).length > 0, 'At least one field is required');
 
 const listProjects = z
-  .object({ ...pagination, organisationId: uuid.optional(), status: z.enum(C.PROJECT_STATUSES).optional() })
+  .object({
+    ...pagination,
+    organisationId: uuid.optional(),
+    status: z.enum(C.PROJECT_STATUSES).optional(),
+    search: z.string().trim().min(1).max(100).optional(),
+  })
   .strict();
 
 const milestone = {
@@ -69,7 +74,11 @@ module.exports = {
   createProject,
   updateProject,
   listProjects,
-  listClientProjects: z.object({ ...pagination, status: z.enum(C.PROJECT_STATUSES).optional() }).strict(),
+  listClientProjects: z.object({
+    ...pagination,
+    status: z.enum(C.PROJECT_STATUSES).optional(),
+    search: z.string().trim().min(1).max(100).optional(),
+  }).strict(),
   createMilestone,
   updateMilestone,
   setMembers,

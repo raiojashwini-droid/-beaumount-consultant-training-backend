@@ -22,6 +22,7 @@ const STAFF_PERMISSIONS = {
     'action.read', 'action.write', 'meeting.read', 'meeting.write',
     'training.course.read', 'training.course.manage', 'training.session.read', 'training.session.create',
     'training.session.manage', 'training.attendance.manage', 'training.certificate.issue',
+    'training.assign', 'training.compliance.read',
     'message.read', 'message.write',
     'notification.read',
     'report.read', 'report.training.read', 'report.activity.read',
@@ -36,6 +37,7 @@ const STAFF_PERMISSIONS = {
     'action.read', 'action.write', 'meeting.read', 'meeting.write',
     'training.course.read', 'training.course.manage', 'training.session.read', 'training.session.create',
     'training.session.manage', 'training.attendance.manage', 'training.certificate.issue',
+    'training.assign', 'training.compliance.read',
     'message.read', 'message.write',
     'notification.read',
     'report.read', 'report.training.read',
@@ -47,7 +49,7 @@ const STAFF_PERMISSIONS = {
     'dashboard.admin', 'org.read', 'project.read', 'project.write',
     'deliverable.read', 'deliverable.write', 'document.read', 'document.write',
     'action.read', 'action.write', 'meeting.read', 'meeting.write',
-    'training.course.read', 'training.session.read',
+    'training.course.read', 'training.session.read', 'training.compliance.read',
     'message.read', 'message.write',
     'notification.read',
     'report.read', 'report.training.read', 'report.activity.read',
@@ -57,6 +59,7 @@ const STAFF_PERMISSIONS = {
     'dashboard.admin', 'org.read', 'document.read',
     'training.course.read', 'training.session.read', 'training.session.manage',
     'training.attendance.manage', 'training.certificate.issue',
+    'training.assign', 'training.compliance.read',
     'notification.read',
     'report.training.read',
     'preferences.manage',
@@ -70,6 +73,8 @@ const CLIENT_PERMISSIONS = {
     'client.documents.read', 'client.documents.upload', 'client.documents.review', 'client.documents.approve',
     'client.actions.read', 'client.actions.update', 'client.meetings.read',
     'client.training.read', 'client.training.book',
+    'client.training.assign', 'client.training.compliance.read',
+    'client.training.self.read', 'client.training.self.complete', 'client.training.certificates.self.read',
     'client.messages.read', 'client.messages.write',
     'client.notifications.read',
     'client.reports.read', 'client.reports.training.read',
@@ -81,6 +86,8 @@ const CLIENT_PERMISSIONS = {
     'client.documents.read', 'client.documents.upload', 'client.documents.review', 'client.documents.approve',
     'client.actions.read', 'client.actions.update', 'client.meetings.read',
     'client.training.read', 'client.training.book',
+    'client.training.assign', 'client.training.compliance.read',
+    'client.training.self.read', 'client.training.self.complete', 'client.training.certificates.self.read',
     'client.messages.read', 'client.messages.write',
     'client.notifications.read',
     'client.reports.read', 'client.reports.training.read',
@@ -91,7 +98,8 @@ const CLIENT_PERMISSIONS = {
     'client.projects.read', 'client.deliverables.read', 'client.deliverables.feedback',
     'client.documents.read', 'client.documents.upload', 'client.documents.review',
     'client.actions.read', 'client.actions.update', 'client.meetings.read',
-    'client.training.read',
+    'client.training.read', 'client.training.compliance.read',
+    'client.training.self.read', 'client.training.self.complete', 'client.training.certificates.self.read',
     'client.messages.read', 'client.messages.write',
     'client.notifications.read',
     'client.reports.read',
@@ -100,8 +108,17 @@ const CLIENT_PERMISSIONS = {
   client_training_coordinator: [
     'client.dashboard', 'client.org.read', 'client.documents.read',
     'client.training.read', 'client.training.book',
+    'client.training.assign', 'client.training.compliance.read',
+    'client.training.self.read', 'client.training.self.complete', 'client.training.certificates.self.read',
     'client.notifications.read',
     'client.reports.training.read',
+    'client.preferences.manage', 'client.support.read', 'client.support.write',
+  ],
+  client_learner: [
+    'client.dashboard', 'client.org.read',
+    'client.training.read',
+    'client.training.self.read', 'client.training.self.complete', 'client.training.certificates.self.read',
+    'client.notifications.read',
     'client.preferences.manage', 'client.support.read', 'client.support.write',
   ],
 };
@@ -200,7 +217,8 @@ function requireUserType(userType) {
  *   { all: true }                                  - super_admin, admin: every organisation
  *   { all: false, organisationIds: [...] }         - consultant/trainer: assigned organisations only
  *   { all: false, organisationIds: [own],          - client users: their own organisation only
- *     clientUserId, restrictToProjectMembership }    client_manager additionally limited to their projects
+ *     clientUserId, restrictToProjectMembership,     client_manager additionally limited to their projects;
+ *     restrictToSelfTraining }                       client_learner additionally limited to own training records
  */
 async function buildScope(principal) {
   if (principal.userType === 'staff') {
@@ -213,6 +231,7 @@ async function buildScope(principal) {
     organisationIds: [principal.organisationId],
     clientUserId: principal.id,
     restrictToProjectMembership: principal.clientRole === 'client_manager',
+    restrictToSelfTraining: principal.clientRole === 'client_learner',
   };
 }
 

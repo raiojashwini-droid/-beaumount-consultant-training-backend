@@ -12,6 +12,7 @@ const CLIENT_ROLES = Object.freeze([
   'client_director',
   'client_manager',
   'client_training_coordinator',
+  'client_learner',
 ]);
 
 const USER_STATUSES = Object.freeze(['invited', 'active', 'deactivated']);
@@ -74,6 +75,21 @@ const NOTIFICATION_TYPES = Object.freeze([
   'support.request_created',
   'support.reply_added',
   'support.status_changed',
+  // D1-MP6 certificate lifecycle and renewal reminders.
+  'training.certificate_issued',
+  'training.certificate_renewed',
+  'training.certificate_revoked',
+  'training.certificate_expiring',
+  'training.certificate_expired',
+  'training.renewal_overdue',
+  // D1-MP10 training assignments, deadline reminders and overdue escalation.
+  'training.assignment_created',
+  'training.assignment_updated',
+  'training.assignment_cancelled',
+  'training.assignment_due_soon',
+  'training.assignment_due',
+  'training.assignment_overdue',
+  'training.assignment_overdue_escalation',
 ]);
 
 const SUPPORT_STATUSES = Object.freeze(['open', 'in_progress', 'resolved', 'closed']);

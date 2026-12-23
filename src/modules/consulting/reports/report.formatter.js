@@ -30,20 +30,27 @@ function escapeCsvCell(value) {
   return str;
 }
 
-function setAttachmentHeaders(res, { contentType, filename }) {
-  res.set({
+function setAttachmentHeaders(res, { contentType, filename, exportMeta = null }) {
+  const headers = {
     'Content-Type': contentType,
     'Content-Disposition': `attachment; filename="${filename}"`,
     'Cache-Control': 'no-store',
     Pragma: 'no-cache',
     'X-Content-Type-Options': 'nosniff',
-  });
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+  };
+  if (exportMeta) {
+    headers['X-Export-Truncated'] = exportMeta.truncated ? 'true' : 'false';
+    headers['X-Export-Limit'] = String(exportMeta.limit);
+  }
+  res.set(headers);
 }
 
-async function streamCsv(res, { type, columns, rows }) {
+async function streamCsv(res, { type, columns, rows, exportMeta = null }) {
   setAttachmentHeaders(res, {
     contentType: 'text/csv; charset=utf-8',
     filename: `${type}-report.csv`,
+    exportMeta,
   });
   res.write(`${columns.map((c) => escapeCsvCell(c.label)).join(',')}\r\n`);
   for (const row of rows) {
@@ -52,10 +59,11 @@ async function streamCsv(res, { type, columns, rows }) {
   res.end();
 }
 
-async function streamXlsx(res, { type, title, columns, rows, meta }) {
+async function streamXlsx(res, { type, title, columns, rows, meta, exportMeta = null }) {
   setAttachmentHeaders(res, {
     contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     filename: `${type}-report.xlsx`,
+    exportMeta,
   });
 
   const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
@@ -98,15 +106,20 @@ async function streamXlsx(res, { type, title, columns, rows, meta }) {
   info.addRow({ field: 'From', value: sanitizeSpreadsheetValue(meta.filters.from || 'All') }).commit();
   info.addRow({ field: 'To', value: sanitizeSpreadsheetValue(meta.filters.to || 'All') }).commit();
   info.addRow({ field: 'Rows Exported', value: rows.length }).commit();
+  if (exportMeta) {
+    info.addRow({ field: 'Export Truncated', value: exportMeta.truncated ? 'Yes' : 'No' }).commit();
+    info.addRow({ field: 'Export Limit', value: exportMeta.limit }).commit();
+  }
   info.commit();
 
   await workbook.commit();
 }
 
-async function streamPdf(res, { type, title, columns, rows, meta }) {
+async function streamPdf(res, { type, title, columns, rows, meta, exportMeta = null }) {
   setAttachmentHeaders(res, {
     contentType: 'application/pdf',
     filename: `${type}-report.pdf`,
+    exportMeta,
   });
 
   await new Promise((resolve, reject) => {
@@ -118,8 +131,9 @@ async function streamPdf(res, { type, title, columns, rows, meta }) {
 
     doc.fontSize(16).font('Helvetica-Bold').text(title);
     doc.moveDown(0.3);
+    const truncNote = exportMeta?.truncated ? `   |   TRUNCATED at ${exportMeta.limit} rows` : '';
     doc.fontSize(9).font('Helvetica').fillColor('#444444')
-      .text(`Generated (UTC): ${meta.generatedAt}   |   From: ${meta.filters.from || 'All'}   |   To: ${meta.filters.to || 'All'}   |   Rows: ${rows.length}`);
+      .text(`Generated (UTC): ${meta.generatedAt}   |   From: ${meta.filters.from || 'All'}   |   To: ${meta.filters.to || 'All'}   |   Rows: ${rows.length}${truncNote}`);
     doc.moveDown(0.8);
 
     const usableWidth = doc.page.width - doc.page.margins.left - doc.page.margins.right;

@@ -3,7 +3,9 @@
 /**
  * Mail interface (Developer 1).
  * Uses SMTP when MAIL_HOST is set outside test mode; otherwise uses the console transport.
- * Emails contain only generic text and a link — never organisation data, roles or document names.
+ * Generic portal notifications preserve confidentiality (generic title + app link only).
+ * D1-MP11 training/certificate emails may supply branded responsive HTML + plain-text content
+ * built by core/mail/templates.js.
  */
 
 const env = require('../../config/environment');
@@ -11,18 +13,21 @@ const consoleTransport = require('./console.transport');
 const smtpTransport = require('./smtp.transport');
 
 function selectTransport() {
+  const liveHost = String(process.env.MAIL_HOST ?? env.mail.host ?? '').trim();
   if (env.isProduction) {
-    if (!env.mail.host) {
-      throw new Error('SMTP mail transport is required in production (MAIL_HOST is missing); refusing to fall back to console.');
+    if (!liveHost) {
+      const err = new Error('SMTP mail transport is required in production (MAIL_HOST is missing); refusing to fall back to console.');
+      err.code = 'SMTP_NOT_CONFIGURED';
+      throw err;
     }
     return smtpTransport;
   }
-  if (!env.isTest && env.mail.host) return smtpTransport;
+  if (!env.isTest && liveHost) return smtpTransport;
   return consoleTransport;
 }
 
-async function sendMail({ to, subject, text }) {
-  return selectTransport().send({ to, subject, text });
+async function sendMail({ to, subject, text, html, replyTo, headers }) {
+  return selectTransport().send({ to, subject, text, html, replyTo, headers });
 }
 
 async function sendInviteEmail({ to, token }) {
@@ -59,13 +64,13 @@ async function sendPasswordResetEmail({ to, token }) {
   });
 }
 
-async function sendNotificationEmail({ to, title, linkPath }) {
+async function sendNotificationEmail({ to, title, linkPath, subject, text, html, replyTo, headers }) {
   const normalizedPath = String(linkPath || '/').startsWith('/') ? linkPath : `/${linkPath}`;
   const link = `${env.appBaseUrl}/#${normalizedPath}`;
   return sendMail({
     to,
-    subject: 'Beaumont Consulting Portal notification',
-    text: [
+    subject: subject || 'Beaumont Consulting Portal notification',
+    text: text || [
       'Hello,',
       '',
       title,
@@ -73,7 +78,28 @@ async function sendNotificationEmail({ to, title, linkPath }) {
       '',
       'For confidentiality, no document or message content is included in this email.',
     ].join('\n'),
+    html,
+    replyTo,
+    headers,
   });
+}
+
+function getMailConfigurationStatus() {
+  const smtpReady = smtpTransport.isConfigured();
+  let transport = 'console';
+  let error = null;
+  try {
+    transport = selectTransport().name;
+  } catch (err) {
+    transport = 'unconfigured';
+    error = err.code || 'SMTP_NOT_CONFIGURED';
+  }
+  return {
+    transport,
+    smtpConfigured: smtpReady,
+    hasFromAddress: Boolean(String(process.env.MAIL_FROM ?? env.mail.from ?? '').trim()),
+    error,
+  };
 }
 
 module.exports = {
@@ -82,6 +108,9 @@ module.exports = {
   sendPasswordResetEmail,
   sendNotificationEmail,
   activeTransportName: () => selectTransport().name,
+  getMailConfigurationStatus,
+  maskEmail: consoleTransport.maskEmail,
   getOutbox: consoleTransport.getOutbox,
   clearOutbox: consoleTransport.clearOutbox,
+  resetSmtpTransporter: smtpTransport.resetTransporter,
 };

@@ -25,6 +25,9 @@ function createLimiter({ windowMs, limit, name }) {
 }
 
 const authLimit = env.isTest ? 1000 : (env.nodeEnv === 'development' ? 200 : 20);
+const verifyLimit = env.isTest ? 10000 : (env.nodeEnv === 'development' ? 300 : 60);
+const certDownloadLimit = env.isTest ? 10000 : (env.nodeEnv === 'development' ? 300 : 60);
+const manualRetryLimit = env.isTest ? 10000 : (env.nodeEnv === 'development' ? 120 : 20);
 
 let authLimiterInstance = createLimiter({
   name: 'auth',
@@ -36,6 +39,24 @@ let apiLimiterInstance = createLimiter({
   name: 'api',
   windowMs: 60 * 1000,
   limit: env.isTest ? 10000 : 300,
+});
+
+let verifyLimiterInstance = createLimiter({
+  name: 'verify',
+  windowMs: 15 * 60 * 1000,
+  limit: verifyLimit,
+});
+
+let certDownloadLimiterInstance = createLimiter({
+  name: 'certificate_download',
+  windowMs: 15 * 60 * 1000,
+  limit: certDownloadLimit,
+});
+
+let manualRetryLimiterInstance = createLimiter({
+  name: 'manual_retry',
+  windowMs: 15 * 60 * 1000,
+  limit: manualRetryLimit,
 });
 
 /**
@@ -54,9 +75,34 @@ function configureRateLimitStore(factory) {
     windowMs: 60 * 1000,
     limit: env.isTest ? 10000 : 300,
   });
+  verifyLimiterInstance = createLimiter({
+    name: 'verify',
+    windowMs: 15 * 60 * 1000,
+    limit: verifyLimit,
+  });
+  certDownloadLimiterInstance = createLimiter({
+    name: 'certificate_download',
+    windowMs: 15 * 60 * 1000,
+    limit: certDownloadLimit,
+  });
+  manualRetryLimiterInstance = createLimiter({
+    name: 'manual_retry',
+    windowMs: 15 * 60 * 1000,
+    limit: manualRetryLimit,
+  });
 }
 
 const authLimiter = (req, res, next) => authLimiterInstance(req, res, next);
 const apiLimiter = (req, res, next) => apiLimiterInstance(req, res, next);
+const verifyLimiter = (req, res, next) => verifyLimiterInstance(req, res, next);
+const certificateDownloadLimiter = (req, res, next) => certDownloadLimiterInstance(req, res, next);
+const manualRetryLimiter = (req, res, next) => manualRetryLimiterInstance(req, res, next);
 
-module.exports = { authLimiter, apiLimiter, configureRateLimitStore };
+module.exports = {
+  authLimiter,
+  apiLimiter,
+  verifyLimiter,
+  certificateDownloadLimiter,
+  manualRetryLimiter,
+  configureRateLimitStore,
+};
