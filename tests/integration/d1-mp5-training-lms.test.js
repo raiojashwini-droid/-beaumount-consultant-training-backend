@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { setup, closeDb } = require('../helpers/setup');
+const { assignCourse } = require('../helpers/learnerAccess');
 const { fixtures } = require('../helpers/documents.helper');
 const { newId, nowSql } = require('../../src/core/utils');
 const { resetUploadLimits } = require('../../src/modules/consulting/documents/uploadRateLimit');
@@ -173,6 +174,10 @@ test('LMS categories & courses: CRUD, duplicate code/slug 409, prerequisite cycl
     title: 'Draft Only Course',
     status: 'draft',
   })).body.data.id;
+
+  // Learners reach only assigned courses.
+  for (const key of ['learnerA1', 'learnerA2', 'learnerB1']) await assignCourse(ctx, key, courseId);
+  await assignCourse(ctx, 'learnerA1', draftCourseId);
 
   // Client filter works and excludes draft courses.
   const filtered = await ctx.as('learnerA1').get(`/client/training/courses?isMandatory=true&difficultyLevel=intermediate&categoryId=${categoryId}`);

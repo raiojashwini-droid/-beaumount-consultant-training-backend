@@ -17,6 +17,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { setup, closeDb } = require('../helpers/setup');
+const { startQuiz } = require('../helpers/learnerAccess');
 const { newId, nowSql, todaySql } = require('../../src/core/utils');
 const mail = require('../../src/core/mail');
 const certPdf = require('../../src/modules/consulting/certificates/certificate.pdf');
@@ -101,7 +102,7 @@ async function createCourseWithQuiz(title, { validityMonths = 12, shortAnswer = 
 }
 
 async function passQuiz(learnerKey, qId, qObj) {
-  const start = await ctx.as(learnerKey).post(`/client/training/quizzes/${qId}/attempts`, {});
+  const start = await startQuiz(ctx, learnerKey, qId);
   assert.equal(start.status, 201);
   const correctOpt = qObj.options.find((o) => o.isCorrect).id;
   const sub = await ctx.as(learnerKey).post(`/client/training/quiz-attempts/${start.body.data.id}/submit`, {
@@ -209,7 +210,7 @@ test('auto PDF & branded email on e-learning pass: stored privately, hidden from
     .parse(binaryParser);
   assert.equal(dl.status, 200);
   assert.equal(dl.headers['content-type'], 'application/pdf');
-  assert.equal(dl.headers['cache-control'], 'private, no-store');
+  assert.equal(dl.headers['cache-control'], 'no-store');
   assert.equal(dl.headers['x-content-type-options'], 'nosniff');
   assert.match(dl.headers['content-disposition'], /^attachment; filename="certificate-BC-\d{4}-\d{5}\.pdf"$/);
   assert.deepEqual(dl.body, fs.readFileSync(diskPath));
@@ -269,7 +270,7 @@ test('duplicate PDF prevention: repeated generation does not duplicate ct_docume
 
 test('manual grading & session issuance generate PDFs with trainer/authorised issuer details', async () => {
   // 1. Manual grading path
-  const start = await ctx.as('learnerA2').post(`/client/training/quizzes/${manualQuizId}/attempts`, {});
+  const start = await startQuiz(ctx, 'learnerA2', manualQuizId);
   assert.equal(start.status, 201);
   await ctx.as('learnerA2').post(`/client/training/quiz-attempts/${start.body.data.id}/submit`, {
     answers: [{ questionId: manualQ.id, textAnswer: 'Report to DSL immediately.' }],

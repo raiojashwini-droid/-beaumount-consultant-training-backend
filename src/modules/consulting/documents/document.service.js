@@ -644,4 +644,5 @@ module.exports = {
   archive,
   prepareDownload,
   prepareLogoPreview,
+  stageScanAndPromote,
 };

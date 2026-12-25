@@ -452,8 +452,8 @@ async function runManagerComplianceDigest({
           highlights,
         },
       });
-      if (res.outcome === 'sent') summary.digestsSent += 1;
-      else if (res.outcome === 'skipped' || res.duplicate) summary.digestsSkipped += 1;
+      if (res.duplicate || res.outcome === 'skipped') summary.digestsSkipped += 1;
+      else if (res.outcome === 'sent') summary.digestsSent += 1;
       else summary.digestsFailed += 1;
     }
   }

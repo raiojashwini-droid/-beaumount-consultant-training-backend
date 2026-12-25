@@ -255,9 +255,22 @@ enum TrainingAssignmentEventType {
   cancelled
 }
 
+/// D1-MP14: review state of one learner work submission.
+enum AssignmentSubmissionStatus {
+  submitted
+  approved
+  changes_requested
+}
+
 enum LessonProgressStatus {
   in_progress
   completed
+}
+
+enum LearningOutcomeProgressStatus {
+  not_started
+  in_progress
+  achieved
 }
 
 model User {
@@ -327,6 +340,12 @@ model User {
   emailDeliveries              EmailDelivery[]              @relation("EmailDeliveryRecipient")
   triggeredJobRuns             JobRun[]                     @relation("JobRunTriggeredBy")
   lessonProgress               LessonProgress[]
+  createdLearningOutcomes      LearningOutcome[]            @relation("LearningOutcomeCreator")
+  updatedLearningOutcomes      LearningOutcome[]            @relation("LearningOutcomeUpdater")
+  outcomeProgress              LearnerOutcomeProgress[]     @relation("OutcomeProgressLearner")
+  assignmentSubmissions        AssignmentSubmission[]       @relation("AssignmentSubmissionLearner")
+  reviewedSubmissions          AssignmentSubmission[]       @relation("AssignmentSubmissionReviewer")
+  assessedOutcomeProgress      LearnerOutcomeProgress[]     @relation("OutcomeProgressAssessor")
   trainedSessions         TrainingSession[]     @relation("SessionTrainer")
   createdTrainingSessions TrainingSession[]     @relation("SessionCreator")
   trainingBookings        TrainingBooking[]     @relation("BookingUser")
@@ -404,6 +423,8 @@ model Organisation {
   trainingAssignmentReminders TrainingAssignmentReminder[]
   emailDeliveries             EmailDelivery[]
   lessonProgress              LessonProgress[]
+  outcomeProgress             LearnerOutcomeProgress[]
+  assignmentSubmissions       AssignmentSubmission[]
 
   @@index([status])
   @@map("ct_organisations")
@@ -902,6 +923,8 @@ model Course {
   trainingAssignments TrainingAssignment[]
   emailDeliveries    EmailDelivery[]
   lessonProgress      LessonProgress[]
+  learningOutcomes    LearningOutcome[]
+  outcomeProgress     LearnerOutcomeProgress[]
 
   @@index([status, category])
   @@index([categoryId])
@@ -925,7 +948,8 @@ model CourseModule {
   course  Course         @relation(fields: [courseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   creator User?          @relation("CourseModuleCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
   updater User?          @relation("CourseModuleUpdater", fields: [updatedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  lessons CourseLesson[]
+  lessons          CourseLesson[]
+  learningOutcomes LearningOutcome[]
 
   @@index([courseId, sortOrder])
   @@map("ct_course_modules")
@@ -1315,6 +1339,8 @@ model TrainingAssignment {
   events                TrainingAssignmentEvent[]
   reminders             TrainingAssignmentReminder[]
   emailDeliveries       EmailDelivery[]
+  outcomeProgress       LearnerOutcomeProgress[]
+  submissions           AssignmentSubmission[]
 
   @@unique([userId, courseId, activeKey])
   @@index([organisationId, status, dueDate])
@@ -1324,6 +1350,43 @@ model TrainingAssignment {
   @@index([cancelledBy])
   @@index([completionCertificateId])
   @@map("ct_training_assignments")
+}
+
+/// D1-MP14: work a learner hands in for a training assignment, with the trainer's review.
+/// Files stay in private storage and are deliberately not part of the shared document library.
+model AssignmentSubmission {
+  id               String                     @id @db.VarChar(36)
+  organisationId   String                     @map("organisation_id") @db.VarChar(36)
+  assignmentId     String                     @map("assignment_id") @db.VarChar(36)
+  userId           String                     @map("user_id") @db.VarChar(36)
+  submissionNumber Int                        @map("submission_number")
+  status           AssignmentSubmissionStatus @default(submitted)
+  note             String?                    @db.Text
+  originalFilename String                     @map("original_filename") @db.VarChar(255)
+  extension        String                     @db.VarChar(20)
+  mimeType         String                     @map("mime_type") @db.VarChar(150)
+  sizeBytes        BigInt                     @map("size_bytes")
+  sha256Checksum   String                     @map("sha256_checksum") @db.VarChar(64)
+  storageDriver    String                     @map("storage_driver") @db.VarChar(20)
+  storageKey       String                     @unique @map("storage_key") @db.VarChar(255)
+  avScanStatus     String                     @map("av_scan_status") @db.VarChar(20)
+  submittedAt      DateTime                   @map("submitted_at") @db.DateTime(3)
+  reviewedBy       String?                    @map("reviewed_by") @db.VarChar(36)
+  reviewedAt       DateTime?                  @map("reviewed_at") @db.DateTime(3)
+  feedback         String?                    @db.Text
+  createdAt        DateTime                   @map("created_at") @db.DateTime(3)
+  updatedAt        DateTime                   @map("updated_at") @db.DateTime(3)
+
+  organisation Organisation       @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  assignment   TrainingAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  learner      User               @relation("AssignmentSubmissionLearner", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reviewer     User?              @relation("AssignmentSubmissionReviewer", fields: [reviewedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([assignmentId, submissionNumber], map: "ct_assign_subs_assignment_number_uq")
+  @@index([organisationId, status, submittedAt], map: "ct_assign_subs_org_status_idx")
+  @@index([userId])
+  @@index([reviewedBy])
+  @@map("ct_assignment_submissions")
 }
 
 /// D1-MP10: append-only assignment history (created, updated, started, completed, cancelled).
@@ -1410,6 +1473,67 @@ model LessonProgress {
   @@index([courseId])
   @@index([lessonId])
   @@map("ct_lesson_progress")
+}
+
+/// D1-MP13: predefined learning outcomes for a course (and optionally a specific module/unit).
+model LearningOutcome {
+  id          String   @id @db.VarChar(36)
+  courseId    String   @map("course_id") @db.VarChar(36)
+  moduleId    String?  @map("module_id") @db.VarChar(36)
+  code        String?  @db.VarChar(40)
+  title       String   @db.VarChar(255)
+  description String?  @db.Text
+  sortOrder   Int      @default(0) @map("sort_order")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdBy   String?  @map("created_by") @db.VarChar(36)
+  updatedBy   String?  @map("updated_by") @db.VarChar(36)
+  createdAt   DateTime @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime @map("updated_at") @db.DateTime(3)
+
+  course   Course                   @relation(fields: [courseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  module   CourseModule?            @relation(fields: [moduleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator  User?                    @relation("LearningOutcomeCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updater  User?                    @relation("LearningOutcomeUpdater", fields: [updatedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  progress LearnerOutcomeProgress[]
+
+  @@unique([courseId, code])
+  @@index([courseId, sortOrder])
+  @@index([moduleId, sortOrder])
+  @@index([createdBy])
+  @@index([updatedBy])
+  @@map("ct_learning_outcomes")
+}
+
+/// D1-MP13: tenant-isolated learner achievement/progress per learning outcome.
+model LearnerOutcomeProgress {
+  id             String                        @id @db.VarChar(36)
+  organisationId String                        @map("organisation_id") @db.VarChar(36)
+  userId         String                        @map("user_id") @db.VarChar(36)
+  courseId       String                        @map("course_id") @db.VarChar(36)
+  outcomeId      String                        @map("outcome_id") @db.VarChar(36)
+  assignmentId   String?                       @map("assignment_id") @db.VarChar(36)
+  status         LearningOutcomeProgressStatus @default(not_started)
+  notes          String?                       @db.Text
+  assessedBy     String?                       @map("assessed_by") @db.VarChar(36)
+  achievedAt     DateTime?                     @map("achieved_at") @db.DateTime(3)
+  createdAt      DateTime                      @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime                      @map("updated_at") @db.DateTime(3)
+
+  organisation Organisation        @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  learner      User                @relation("OutcomeProgressLearner", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  course       Course              @relation(fields: [courseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  outcome      LearningOutcome     @relation(fields: [outcomeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  assignment   TrainingAssignment? @relation(fields: [assignmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  assessor     User?               @relation("OutcomeProgressAssessor", fields: [assessedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([organisationId, userId, outcomeId], map: "ct_outcome_prog_org_user_outcome_uq")
+  @@index([organisationId, courseId, userId], map: "ct_outcome_prog_org_course_user_idx")
+  @@index([outcomeId])
+  @@index([assignmentId])
+  @@index([userId])
+  @@index([courseId])
+  @@index([assessedBy])
+  @@map("ct_learner_outcome_progress")
 }
 
 model MessageThread {

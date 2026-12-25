@@ -64,12 +64,28 @@ function findSiblingByName(c, organisationId, parentId, name, excludeId = null) 
     LIMIT 1`, c);
 }
 
-async function countChildren(c, folderId) {
-  return db.count(T, { parent_id: folderId, archived_at: null }, c);
+async function countChildren(c, folderId, { scope = null } = {}) {
+  if (!scope) return db.count(T, { parent_id: folderId, archived_at: null }, c);
+  const row = await db.first(sql`SELECT COUNT(*) AS n FROM ct_folders cf
+    WHERE cf.parent_id = ${folderId} AND ${visibleFolderFilter(scope, 'cf')}`, c);
+  return Number(row?.n ?? 0);
 }
 
-async function countDocuments(c, folderId, { sharedOnly = false } = {}) {
-  return db.count('ct_documents', { folder_id: folderId, archived_at: null, visibility: sharedOnly ? 'shared' : undefined }, c);
+async function countDocuments(c, folderId, { sharedOnly = false, scope = null } = {}) {
+  if (!scope) {
+    return db.count('ct_documents', { folder_id: folderId, archived_at: null, visibility: sharedOnly ? 'shared' : undefined }, c);
+  }
+  const filter = db.and(
+    orgScope(scope, 'd.organisation_id'),
+    sql`d.folder_id = ${folderId}`,
+    sql`d.archived_at IS NULL`,
+    (sharedOnly || scope.clientUserId) ? sql`d.visibility = 'shared'` : empty,
+    scope.restrictToProjectMembership
+      ? sql`(d.project_id IS NULL OR d.project_id IN (${projectRepo.visibleProjectIds(scope)}))`
+      : empty,
+  );
+  const row = await db.first(sql`SELECT COUNT(*) AS n FROM ct_documents d WHERE ${filter}`, c);
+  return Number(row?.n ?? 0);
 }
 
 const insert = (trx, row) => db.insert(T, row, trx);

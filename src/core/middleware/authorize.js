@@ -136,6 +136,28 @@ const DEFAULT_CLIENT_PERMISSIONS = Object.freeze(
 const ALL_STAFF_PERMISSION_KEYS = new Set(Object.values(DEFAULT_STAFF_PERMISSIONS).flat());
 const ALL_CLIENT_PERMISSION_KEYS = new Set(Object.values(DEFAULT_CLIENT_PERMISSIONS).flat());
 
+/**
+ * Keys that did not exist (or were withdrawn for a while) before saved overrides recorded `knownPermissions`.
+ * Used only to repair overrides saved without that record. Do not extend: newer keys are tracked automatically.
+ */
+const UNTRACKED_LATER_PERMISSIONS = Object.freeze([
+  'training.assign', 'training.compliance.read',
+  'client.dashboard',
+  'client.training.assign', 'client.training.compliance.read',
+  'client.training.self.read', 'client.training.self.complete', 'client.training.certificates.self.read',
+]);
+
+/**
+ * Keys the saved override could not have decided on, because they were added after it was saved.
+ * Roles get their default for these; every other difference from the defaults is the administrator's choice.
+ */
+function permissionsAddedSince(override, roleType, allKeys) {
+  const known = override?.knownPermissions?.[roleType];
+  if (Array.isArray(known)) return new Set([...allKeys].filter((p) => !known.includes(p)));
+  const saved = new Set(Object.values(override?.[roleType] || {}).flat());
+  return new Set(UNTRACKED_LATER_PERMISSIONS.filter((p) => allKeys.has(p) && !saved.has(p)));
+}
+
 function sanitizePermissionList(roleType, roleKey, list) {
   const allowed = roleType === 'staff' ? ALL_STAFF_PERMISSION_KEYS : ALL_CLIENT_PERMISSION_KEYS;
   const set = new Set((Array.isArray(list) ? list : []).filter((p) => allowed.has(p)));
@@ -146,15 +168,17 @@ function sanitizePermissionList(roleType, roleKey, list) {
 }
 
 function applyRolePermissionsOverride(override) {
+  const newStaffKeys = permissionsAddedSince(override, 'staff', ALL_STAFF_PERMISSION_KEYS);
+  const newClientKeys = permissionsAddedSince(override, 'client', ALL_CLIENT_PERMISSION_KEYS);
   for (const [role, defaults] of Object.entries(DEFAULT_STAFF_PERMISSIONS)) {
     const next = override?.staff && Array.isArray(override.staff[role])
-      ? sanitizePermissionList('staff', role, override.staff[role])
+      ? sanitizePermissionList('staff', role, [...override.staff[role], ...defaults.filter((p) => newStaffKeys.has(p))])
       : [...defaults];
     STAFF_PERMISSIONS[role] = next;
   }
   for (const [role, defaults] of Object.entries(DEFAULT_CLIENT_PERMISSIONS)) {
     const next = override?.client && Array.isArray(override.client[role])
-      ? sanitizePermissionList('client', role, override.client[role])
+      ? sanitizePermissionList('client', role, [...override.client[role], ...defaults.filter((p) => newClientKeys.has(p))])
       : [...defaults];
     CLIENT_PERMISSIONS[role] = next;
   }
@@ -164,6 +188,8 @@ function getRolePermissionsSnapshot() {
   return {
     staff: Object.fromEntries(Object.entries(STAFF_PERMISSIONS).map(([role, list]) => [role, [...list]])),
     client: Object.fromEntries(Object.entries(CLIENT_PERMISSIONS).map(([role, list]) => [role, [...list]])),
+    // Lets a later release tell "added since this was saved" from "removed by an administrator".
+    knownPermissions: { staff: [...ALL_STAFF_PERMISSION_KEYS], client: [...ALL_CLIENT_PERMISSION_KEYS] },
   };
 }
 

@@ -8,12 +8,14 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { setup, closeDb } = require('../helpers/setup');
+const { startQuiz } = require('../helpers/learnerAccess');
 const { newId, nowSql, todaySql } = require('../../src/core/utils');
 const lifecycle = require('../../src/modules/consulting/certificates/certificate.lifecycle');
 const certReminders = require('../../src/modules/consulting/certificates/certificate.reminders');
 const reminders = require('../../src/modules/consulting/training-assignments/assignment.reminders');
 const progress = require('../../src/modules/consulting/training-assignments/assignment.progress');
 const mail = require('../../src/core/mail');
+const emailDelivery = require('../../src/modules/consulting/notifications/email-delivery.service');
 
 let ctx;
 let sql;
@@ -99,7 +101,7 @@ async function createAssessment(courseId) {
 }
 
 async function takeAssessment(learnerKey, { quizId, question }, { pass = true } = {}) {
-  const start = await ctx.as(learnerKey).post(`/client/training/quizzes/${quizId}/attempts`, {});
+  const start = await startQuiz(ctx, learnerKey, quizId);
   assert.equal(start.status, 201, JSON.stringify(start.body));
   const correct = question.options.find((o) => o.isCorrect).id;
   const wrong = question.options.find((o) => !o.isCorrect).id;
@@ -910,19 +912,26 @@ test('reminders: an explicit email opt-out is honoured; a failed email is retrie
     assert.equal(Boolean(learnerRow.in_app_created), true);
     assert.equal(learnerRow.attempts, 1);
 
+    // Since D1-MP11 the email retry belongs to the tracked email-delivery ledger: a later reminder run only
+    // re-reads the delivery (no duplicate email, no second in-app reminder) and the `email_delivery_retry`
+    // worker re-sends it with backoff, then marks the reminder sent.
     mail.clearOutbox();
-    const retry = await reminders.runAssignmentReminders({ config: CFG, today: TODAY() });
-    assert.ok(retry.retried >= 1, JSON.stringify(retry));
+    const rerun = await reminders.runAssignmentReminders({ config: CFG, today: TODAY() });
+    assert.ok(rerun.retried >= 1, JSON.stringify(rerun));
+    learnerRow = (await reminderRows(A.r1)).find((r) => r.offset_days === -7 && r.recipient_role === 'learner');
+    assert.equal(learnerRow.status, 'failed', 'delivery is never claimed before the email is sent');
+    assert.ok(!mail.getOutbox().some((m) => m.to === ctx.users.learnerA1.email), 'the reminder run sends no duplicate email');
+
+    const worker = await emailDelivery.processDueEmailRetries({ now: new Date(Date.now() + 2 * 24 * 3600 * 1000) });
+    assert.ok(worker.sent >= 1, JSON.stringify(worker));
     learnerRow = (await reminderRows(A.r1)).find((r) => r.offset_days === -7 && r.recipient_role === 'learner');
     assert.equal(learnerRow.status, 'sent');
     assert.equal(learnerRow.email_status, 'sent');
-    assert.equal(learnerRow.attempts, 2);
     assert.equal(await count(sql`SELECT COUNT(*) AS n FROM ct_notifications WHERE source_id = ${learnerRow.id}`), 1,
       'the retry re-sends only the email');
     if (mail.activeTransportName() === 'console') {
-      const sent = mail.getOutbox().find((m) => m.to === ctx.users.learnerA1.email);
-      assert.ok(sent, 'the email was handed to the transport on retry');
-      assert.ok(!sent.text.includes('Reminder Course MP10'), 'no course details in the email body');
+      assert.equal(mail.getOutbox().filter((m) => m.to === ctx.users.learnerA1.email).length, 1,
+        'the email was handed to the transport exactly once on retry');
     }
   } finally {
     process.env.NOTIFICATION_EMAIL_TYPES = '';

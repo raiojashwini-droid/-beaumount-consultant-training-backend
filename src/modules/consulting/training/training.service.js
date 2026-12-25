@@ -2,7 +2,7 @@
 
 const db = require('../../../database/db');
 const AppError = require('../../../core/errors/AppError');
-const { assertOrgInScope } = require('../../../core/middleware/authorize');
+const { assertOrgInScope, hasPermission } = require('../../../core/middleware/authorize');
 const { audit } = require('../../../core/middleware/auditLogger');
 const { newId, nowSql, todaySql, toDto, compact } = require('../../../core/utils');
 const documentRepo = require('../documents/document.repository');
@@ -13,6 +13,7 @@ const lmsService = require('./training.lms.service');
 const certificateService = require('../certificates/certificate.service');
 const certificateLifecycle = require('../certificates/certificate.lifecycle');
 const assignmentProgress = require('../training-assignments/assignment.progress');
+const { assertLearnerCourseAccess } = require('./training.access');
 
 const COURSE_COLS = [
   'id', 'code', 'title', 'description', 'learning_objectives', 'category', 'category_id', 'category_name',
@@ -97,6 +98,7 @@ async function getCourse(courseId, { activeOnly = false } = {}) {
 
 async function getCourseDetail(scope, courseId, { isClient = false } = {}) {
   const course = await getCourse(courseId, { activeOnly: isClient });
+  if (isClient) await assertLearnerCourseAccess(scope, courseId);
   const curriculum = await lmsService.buildCourseCurriculum(scope, courseId, {
     publishedOnly: isClient,
     isClient,
@@ -573,11 +575,40 @@ async function issueCertificate(req, bookingId, body) {
 }
 
 /**
- * Legacy-compatible list used by the existing learner/client certificate page. Covers session and
- * e-learning certificates. Learners (restrictToSelfTraining) see only their own certificates.
+ * Resolve certificate list visibility for client callers (D4-MP4-03).
+ *
+ * - Organisation-wide certificate listing requires `client.training.compliance.read` AND an
+ *   unrestricted client scope (neither project-scoped `client_manager` nor self-scoped `client_learner`).
+ * - Project-restricted (`client_manager`), self-restricted (`client_learner`), or roles lacking
+ *   organisation-wide compliance permission are restricted to their OWN certificates (`c.user_id = scope.clientUserId`)
+ *   provided they hold `client.training.certificates.self.read`.
+ * - Callers holding neither org-wide compliance authority nor `client.training.certificates.self.read` receive 403.
  */
-async function listClientCertificates(scope) {
-  const selfOnly = scope.restrictToSelfTraining ? db.sql` AND c.user_id = ${scope.clientUserId}` : db.empty;
+function resolveClientCertificateAccess(scope, principal) {
+  if (!scope || !Array.isArray(scope.organisationIds) || !scope.organisationIds[0]) {
+    throw AppError.forbidden();
+  }
+  const canReadOrgWide = Boolean(
+    !scope.restrictToSelfTraining
+      && !scope.restrictToProjectMembership
+      && hasPermission(principal, 'client.training.compliance.read'),
+  );
+  if (canReadOrgWide) {
+    return { organisationId: scope.organisationIds[0], selfOnly: false };
+  }
+  if (!hasPermission(principal, 'client.training.certificates.self.read') || !scope.clientUserId) {
+    throw AppError.forbidden('You do not have permission to view organisation-wide training certificates');
+  }
+  return { organisationId: scope.organisationIds[0], selfOnly: true };
+}
+
+/**
+ * Legacy-compatible list used by the existing learner/client certificate page. Covers session and
+ * e-learning certificates while enforcing strict organisation and user-level authorization.
+ */
+async function listClientCertificates(scope, principal) {
+  const access = resolveClientCertificateAccess(scope, principal);
+  const selfOnly = access.selfOnly ? db.sql` AND c.user_id = ${scope.clientUserId}` : db.empty;
   const rows = await db.query(db.sql`
     SELECT c.id, c.organisation_id, c.booking_id, c.certificate_number, c.issued_at, c.document_id,
            c.expiry_date, c.revoked_at, c.superseded_by_certificate_id, c.source,
@@ -587,8 +618,8 @@ async function listClientCertificates(scope) {
     LEFT JOIN ct_training_sessions s ON s.id = b.session_id
     LEFT JOIN ct_courses co ON co.id = COALESCE(c.course_id, s.course_id)
     LEFT JOIN ct_users u ON u.id = COALESCE(c.user_id, b.user_id)
-    WHERE c.organisation_id = ${scope.organisationIds[0]}${selfOnly}
-    ORDER BY c.issued_at DESC`);
+    WHERE c.organisation_id = ${access.organisationId}${selfOnly}
+    ORDER BY c.issued_at DESC, c.id ASC`);
   const today = todaySql();
   const window = certificateLifecycle.readReminderConfig(process.env).expiringSoonDays;
   return rows.map((r) => {

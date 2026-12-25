@@ -15,7 +15,7 @@ test('qr: generates valid ISO/IEC 18004 ECC-M matrices with finder, timing and f
   assert.equal(qr.bchFormatBits(0), 0x5412);
   assert.equal(qr.bchFormatBits(1), 0x5125);
   assert.equal(qr.bchFormatBits(2), 0x5e7c);
-  assert.equal(qr.bchFormatBits(7), 0x4b05);
+  assert.equal(qr.bchFormatBits(7), 0x4aa0);
 
   const payload = 'https://portal.beaumont-consulting.example/#/verify-certificate/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_12345';
   const result = qr.encodeQrMatrix(payload);

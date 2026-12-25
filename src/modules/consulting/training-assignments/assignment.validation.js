@@ -109,6 +109,16 @@ const learnerFilters = {
 const adminLearners = z.object({ organisationId: uuid.optional(), ...learnerFilters }).strict();
 const clientLearners = z.object({ ...learnerFilters }).strict();
 
+const MATRIX_FORMATS = Object.freeze(['json', 'csv', 'xlsx', 'pdf']);
+const matrixFilters = {
+  courseId: uuid.optional(),
+  search: search.optional(),
+  format: z.enum(MATRIX_FORMATS).default('json'),
+  ...pagination,
+};
+const adminMatrix = z.object({ organisationId: uuid, ...matrixFilters }).strict();
+const clientMatrix = z.object({ ...matrixFilters }).strict();
+
 const courseFilters = { courseId: uuid.optional(), ...pagination };
 const adminCourses = z.object({ organisationId: uuid.optional(), ...courseFilters }).strict();
 const clientCourses = z.object({ ...courseFilters }).strict();
@@ -169,6 +179,8 @@ module.exports = {
   clientOverview,
   adminLearners,
   clientLearners,
+  adminMatrix,
+  clientMatrix,
   adminCourses,
   clientCourses,
   adminCertificateExpiry,

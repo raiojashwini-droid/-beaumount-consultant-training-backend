@@ -13,8 +13,8 @@ function sendPdfDownload(res, next, file) {
   const safeFilename = String(file.filename || 'certificate.pdf').replace(/[^A-Za-z0-9._-]/g, '_');
   const headers = {
     'Content-Type': 'application/pdf',
-    'Content-Disposition': storage.buildContentDisposition(safeFilename),
-    'Cache-Control': 'private, no-store',
+    'Content-Disposition': `attachment; filename="${safeFilename}"`,
+    'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': "default-src 'none'; sandbox",
   };

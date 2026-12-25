@@ -10,6 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const jwt = require('jsonwebtoken');
 const { setup, closeDb } = require('../helpers/setup');
+const { assignCourse } = require('../helpers/learnerAccess');
 const { fixtures } = require('../helpers/documents.helper');
 const { newId, nowSql } = require('../../src/core/utils');
 const env = require('../../src/config/environment');
@@ -92,6 +93,7 @@ before(async () => {
     courseType: 'mandatory',
     status: 'active',
   })).body.data.id;
+  for (const key of ['learnerA1', 'learnerA2', 'learnerA3', 'learnerB1']) await assignCourse(ctx, key, liveCourseId);
   liveModuleId = (await ctx.as('admin').post(`/admin/courses/${liveCourseId}/modules`, {
     title: 'Module 1', isPublished: true,
   })).body.data.id;

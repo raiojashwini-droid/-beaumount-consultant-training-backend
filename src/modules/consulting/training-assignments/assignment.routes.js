@@ -15,6 +15,7 @@ const { requirePermission } = require('../../../core/middleware/authorize');
 const AppError = require('../../../core/errors/AppError');
 const service = require('./assignment.service');
 const compliance = require('./assignment.compliance');
+const matrix = require('./assignment.matrix');
 const v = require('./assignment.validation');
 
 // ---- Staff: mounted at /api/consulting/admin ----------------------------------------------------
@@ -99,6 +100,13 @@ adminRouter.get(
   async (req, res) => {
     res.json({ data: await compliance.learnerRecord(req.scope, req.valid.params.userId) });
   },
+);
+
+adminRouter.get(
+  '/training-compliance/matrix',
+  requirePermission('training.compliance.read'),
+  validate({ query: v.adminMatrix }),
+  async (req, res) => matrix.sendMatrix(req, res, req.valid.query.organisationId, req.valid.query),
 );
 
 adminRouter.get(
@@ -230,6 +238,14 @@ clientRouter.get(
 );
 
 clientRouter.get(
+  '/training/compliance/matrix',
+  requirePermission('client.training.compliance.read'),
+  denyProjectScoped,
+  validate({ query: v.clientMatrix }),
+  async (req, res) => matrix.sendMatrix(req, res, req.principal.organisationId, req.valid.query),
+);
+
+clientRouter.get(
   '/training/compliance/courses',
   requirePermission('client.training.compliance.read'),
   denyProjectScoped,
@@ -294,7 +310,7 @@ clientRouter.get(
   requirePermission('client.training.self.read'),
   validate({ params: v.courseIdParam }),
   async (req, res) => {
-    res.json({ data: await service.getLearnerCourseProgress(req.principal, req.valid.params.courseId) });
+    res.json({ data: await service.getLearnerCourseProgress(req.scope, req.principal, req.valid.params.courseId) });
   },
 );
 

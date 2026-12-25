@@ -174,7 +174,7 @@ adminRouter.get('/courses/:courseId/lessons/:lessonId/materials/:materialId/down
 
 // ---- Online quizzes (D1-MP5) ------------------------------------------------------------------
 adminRouter.get('/courses/:courseId/quizzes', requirePermission('training.course.read'), validate({ params: v.courseIdParam }), async (req, res) => {
-  res.json({ data: await lmsService.listQuizzes(req.valid.params.courseId, { activeOnly: false }) });
+  res.json({ data: await lmsService.listQuizzes(req.scope, req.valid.params.courseId, { activeOnly: false }) });
 });
 
 adminRouter.post('/courses/:courseId/quizzes', requirePermission('training.course.manage'), validate({ params: v.courseIdParam, body: lmsV.createQuiz }), async (req, res) => {
@@ -310,7 +310,7 @@ adminRouter.post(
 const clientRouter = express.Router();
 
 clientRouter.get('/training/courses', requirePermission('client.training.read'), validate({ query: v.listCourses }), async (req, res) => {
-  res.json(await service.listCourses(req.valid.query, { activeOnly: true }));
+  res.json(await service.listCourses(req.valid.query, { activeOnly: true, scope: req.scope }));
 });
 
 clientRouter.get('/training/categories', requirePermission('client.training.read'), async (req, res) => {
@@ -337,7 +337,7 @@ clientRouter.post('/training/courses/:courseId/lessons/:lessonId/materials/:mate
 });
 
 clientRouter.get('/training/courses/:courseId/quizzes', requirePermission('client.training.read'), validate({ params: v.courseIdParam }), async (req, res) => {
-  res.json({ data: await lmsService.listQuizzes(req.valid.params.courseId, { activeOnly: true }) });
+  res.json({ data: await lmsService.listQuizzes(req.scope, req.valid.params.courseId, { activeOnly: true }) });
 });
 
 clientRouter.get('/training/quizzes/:quizId', requirePermission('client.training.read'), validate({ params: lmsV.quizIdParam }), async (req, res) => {
@@ -382,9 +382,14 @@ clientRouter.post(
   },
 );
 
-clientRouter.get('/training/certificates', requirePermission('client.training.read'), async (req, res) => {
-  res.json({ data: await service.listClientCertificates(req.scope) });
-});
+clientRouter.get(
+  '/training/certificates',
+  requirePermission('client.training.read'),
+  validate({ query: v.listCertificatesClient }),
+  async (req, res) => {
+    res.json({ data: await service.listClientCertificates(req.scope, req.principal) });
+  },
+);
 
 // ---- D1-MP9 playback: mounted at /api/consulting/playback (no session header) -----------------
 // The path token is the credential: short-lived, bound to one learner and one material, and

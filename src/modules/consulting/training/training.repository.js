@@ -3,6 +3,7 @@
 const db = require('../../../database/db');
 const { orgScope } = require('../../../core/middleware/authorize');
 const documentRepo = require('../documents/document.repository');
+const { learnerCourseFilter } = require('./training.access');
 
 const { sql, empty } = db;
 const COURSES = 'ct_courses';
@@ -43,7 +44,7 @@ const COURSE_FROM = sql`ct_courses co
   LEFT JOIN ct_course_categories cc ON cc.id = co.category_id`;
 const COURSE_SELECT = sql`co.*, cc.name AS category_name`;
 
-async function listCourses({ page, pageSize, status, category, categoryId, courseType, isMandatory, difficultyLevel, search }, { activeOnly = false } = {}) {
+async function listCourses({ page, pageSize, status, category, categoryId, courseType, isMandatory, difficultyLevel, search }, { activeOnly = false, scope = null } = {}) {
   let statusPart = empty;
   if (activeOnly) statusPart = sql`co.status = 'active'`;
   else if (status) statusPart = sql`co.status = ${status}`;
@@ -61,6 +62,7 @@ async function listCourses({ page, pageSize, status, category, categoryId, cours
     isMandatory === false ? sql`co.is_mandatory = FALSE` : empty,
     difficultyLevel ? sql`co.difficulty_level = ${difficultyLevel}` : empty,
     searchPart,
+    scope ? learnerCourseFilter(scope, sql`co.id`) : empty,
   );
   return db.paginate({ select: COURSE_SELECT, from: COURSE_FROM, filter, orderBy: sql`co.title ASC` }, { page, pageSize });
 }

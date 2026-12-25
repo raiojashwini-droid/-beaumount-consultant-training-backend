@@ -104,6 +104,8 @@ const listSessionsClient = z
   })
   .strict();
 
+const listCertificatesClient = z.object({}).strict();
+
 const linkMaterial = z.object({ documentId: uuid }).strict();
 
 const uploadMaterialFields = z
@@ -142,6 +144,7 @@ module.exports = {
   updateSession,
   listSessionsAdmin,
   listSessionsClient,
+  listCertificatesClient,
   linkMaterial,
   uploadMaterialFields,
   createBooking,

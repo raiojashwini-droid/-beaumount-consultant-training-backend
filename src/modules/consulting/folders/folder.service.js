@@ -74,8 +74,8 @@ async function get(scope, id) {
   const isClient = Boolean(scope.clientUserId);
   const [breadcrumbs, subfolderCount, documentCount] = await Promise.all([
     buildBreadcrumbs(row),
-    repo.countChildren(null, row.id),
-    repo.countDocuments(null, row.id, { sharedOnly: isClient }),
+    repo.countChildren(null, row.id, { scope }),
+    repo.countDocuments(null, row.id, { sharedOnly: isClient, scope }),
   ]);
   return { ...toApi(row), breadcrumbs, subfolderCount, documentCount };
 }
@@ -184,6 +184,15 @@ async function update(req, id, body) {
   });
 
   await db.transaction(async (trx) => {
+    if (nextProjectId !== existing.project_id) {
+      const [childCount, docCount] = await Promise.all([
+        repo.countChildren(trx, id),
+        repo.countDocuments(trx, id),
+      ]);
+      if (childCount > 0 || docCount > 0) {
+        throw AppError.conflict('Cannot change the project of a folder that still contains active subfolders or documents');
+      }
+    }
     if (nextName.toLowerCase() !== existing.name.toLowerCase() || nextParentId !== existing.parent_id) {
       // Same per-organisation lock as create(): the name check and the write happen together.
       await lockOrganisation(trx, existing.organisation_id);

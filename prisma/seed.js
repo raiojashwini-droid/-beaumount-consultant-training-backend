@@ -27,6 +27,27 @@ async function seed() {
   const env = process.env.NODE_ENV || 'development';
   if (env === 'production' || env === 'staging') throw new Error('Demo seed must not run in production or staging');
   if (await db.findOne('ct_users', { email: 'superadmin@demo.beaumont.test' })) {
+    // Ensure demo learner exists even on databases seeded before D1-MP12.
+    const existingLearner = await db.findOne('ct_users', { email: 'learner@abc-care.demo.test' });
+    if (!existingLearner) {
+      const abcOrg = await db.findOne('ct_organisations', { account_reference: 'ABC-001' });
+      if (abcOrg) {
+        const hash = await bcrypt.hash(DEMO_PASSWORD, 10);
+        const t = now();
+        const learnerId = id();
+        await db.transaction(async (tx) => {
+          await db.insert('ct_users', {
+            id: learnerId, email: 'learner@abc-care.demo.test', full_name: 'Sam ABC-Learner',
+            password_hash: hash, user_type: 'client', staff_role: null, status: 'active', created_at: t, updated_at: t,
+          }, tx);
+          await db.insert('ct_memberships', {
+            id: id(), organisation_id: abcOrg.id, user_id: learnerId, role: 'client_learner', created_at: t, updated_at: t,
+          }, tx);
+        });
+        console.log('Added demo client_learner account to existing demo data.');
+        return;
+      }
+    }
     console.log('Demo data already present; nothing to do.');
     return;
   }
@@ -42,6 +63,7 @@ async function seed() {
   const consultant = user('consultant@demo.beaumont.test', 'Demo Consultant', 'staff', 'consultant');
   const clientA = user('admin@abc-care.demo.test', 'Alex ABC-Admin', 'client');
   const managerA = user('manager@abc-care.demo.test', 'Morgan ABC-Manager', 'client');
+  const learnerA = user('learner@abc-care.demo.test', 'Sam ABC-Learner', 'client');
   const clientB = user('admin@xyz-health.demo.test', 'Jordan XYZ-Admin', 'client');
 
   const org = (name, ref, status) => ({
@@ -67,7 +89,7 @@ async function seed() {
 
   // All or nothing: a failed seed leaves no half-created demo data behind.
   await db.transaction(async (tx) => {
-    await db.insert('ct_users', [superAdmin, consultant, clientA, managerA, clientB], tx);
+    await db.insert('ct_users', [superAdmin, consultant, clientA, managerA, learnerA, clientB], tx);
     await db.insert('ct_organisations', [abc, xyz], tx);
     await db.insert('ct_staff_assignments', [abc, xyz].map((o) => ({
       id: id(), organisation_id: o.id, user_id: consultant.id, created_by: superAdmin.id, created_at: t,
@@ -75,6 +97,7 @@ async function seed() {
     await db.insert('ct_memberships', [
       { id: id(), organisation_id: abc.id, user_id: clientA.id, role: 'client_admin', created_at: t, updated_at: t },
       { id: id(), organisation_id: abc.id, user_id: managerA.id, role: 'client_manager', created_at: t, updated_at: t },
+      { id: id(), organisation_id: abc.id, user_id: learnerA.id, role: 'client_learner', created_at: t, updated_at: t },
       { id: id(), organisation_id: xyz.id, user_id: clientB.id, role: 'client_admin', created_at: t, updated_at: t },
     ], tx);
     await db.insert('ct_projects', [p1, p2, p3], tx);

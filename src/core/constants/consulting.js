@@ -90,6 +90,9 @@ const NOTIFICATION_TYPES = Object.freeze([
   'training.assignment_due',
   'training.assignment_overdue',
   'training.assignment_overdue_escalation',
+  // D1-MP14 assignment work submissions.
+  'training.submission_received',
+  'training.submission_reviewed',
 ]);
 
 const SUPPORT_STATUSES = Object.freeze(['open', 'in_progress', 'resolved', 'closed']);

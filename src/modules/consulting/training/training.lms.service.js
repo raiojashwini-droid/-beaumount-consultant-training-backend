@@ -19,6 +19,7 @@ const notificationService = require('../notifications/notification.service');
 const { validateQuestionOptions } = require('./training.lms.validation');
 const { parseByteRange } = require('./training.media');
 const assignmentProgress = require('../training-assignments/assignment.progress');
+const { assertLearnerCourseAccess } = require('./training.access');
 
 const CATEGORY_COLS = ['id', 'name', 'slug', 'description', 'sort_order', 'is_active', 'created_by', 'created_at', 'updated_at'];
 const MODULE_COLS = ['id', 'course_id', 'title', 'description', 'sort_order', 'is_published', 'is_active', 'created_by', 'updated_by', 'created_at', 'updated_at'];
@@ -443,6 +444,7 @@ async function reorderLessons(req, courseId, moduleId, lessonIds) {
 
 async function getClientLesson(scope, courseId, lessonId) {
   await assertCourseExists(courseId, { activeOnly: true });
+  await assertLearnerCourseAccess(scope, courseId);
   const lesson = await db.first(db.sql`
     SELECT l.*
     FROM ct_course_lessons l
@@ -645,8 +647,9 @@ async function prepareLessonMaterialDownload(req, courseId, lessonId, materialId
 
 // ---- Quizzes & Questions ----------------------------------------------------------------------
 
-async function listQuizzes(courseId, { activeOnly = false } = {}) {
+async function listQuizzes(scope, courseId, { activeOnly = false } = {}) {
   await assertCourseExists(courseId, { activeOnly });
+  await assertLearnerCourseAccess(scope, courseId);
   const rows = await lmsRepo.listQuizzesByCourse(courseId, { activeOnly });
   return rows.map(quizToApi);
 }
@@ -654,6 +657,7 @@ async function listQuizzes(courseId, { activeOnly = false } = {}) {
 async function getQuizDetail(principal, scope, quizId, { isClient = false } = {}) {
   const quiz = await lmsRepo.findQuizWithMeta(quizId, { activeOnly: isClient });
   if (!quiz) throw AppError.notFound();
+  if (isClient) await assertLearnerCourseAccess(scope, quiz.course_id);
 
   const includeAnswerKey = !isClient && hasPermission(principal, 'training.course.manage');
   const questions = await lmsRepo.listQuestionsByQuiz(quizId, { activeOnly: isClient });
@@ -951,6 +955,7 @@ async function formatAttemptResponse(attempt, quiz, { includeQuestions = false, 
 async function startAttempt(req, quizId, body = {}) {
   const quiz = await lmsRepo.findQuizWithMeta(quizId, { activeOnly: true });
   if (!quiz) throw AppError.notFound();
+  await assertLearnerCourseAccess(req.scope, quiz.course_id);
 
   if (quiz.lesson_id) {
     const lessonOk = await db.first(db.sql`

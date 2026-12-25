@@ -46,10 +46,14 @@ function scopeFilter(scope, { organisationId = null, courseId = null, userId = n
   );
 }
 
-/** Derived-table SQL: one row per applicable mandatory assignment with its compliance_state. */
-function applicableMandatorySql(scope, filters, today) {
+/**
+ * Derived-table SQL: one row per applicable mandatory assignment with its compliance_state.
+ * `includeOptional` (training matrix only) considers the latest assignment of either type.
+ */
+function applicableMandatorySql(scope, filters, today, { includeOptional = false } = {}) {
+  const typeFilter = (alias) => (includeOptional ? sql`1 = 1` : sql`${db.id(`${alias}.assignment_type`)} = 'mandatory'`);
   return sql`
-    SELECT a.id, a.organisation_id, a.user_id, a.course_id, a.status, a.due_date, a.completed_at,
+    SELECT a.id, a.assignment_type, a.organisation_id, a.user_id, a.course_id, a.status, a.due_date, a.completed_at,
            a.valid_until_date, a.assignment_date, a.assigned_at, a.progress_percent,
            cc.id AS cert_id, cc.expiry_date AS cert_expiry_date,
            CASE
@@ -68,13 +72,13 @@ function applicableMandatorySql(scope, filters, today) {
       WHERE c2.user_id = a.user_id AND c2.course_id = a.course_id AND c2.organisation_id = a.organisation_id
         AND c2.revoked_at IS NULL AND c2.superseded_by_certificate_id IS NULL
       ORDER BY c2.issued_at DESC, c2.id DESC LIMIT 1)
-    WHERE a.assignment_type = 'mandatory' AND a.status <> 'cancelled'
+    WHERE ${typeFilter('a')} AND a.status <> 'cancelled'
       AND ${scopeFilter(scope, filters)}
       AND EXISTS (SELECT 1 FROM ct_memberships m WHERE m.user_id = a.user_id AND m.organisation_id = a.organisation_id)
       AND NOT EXISTS (
         SELECT 1 FROM ct_training_assignments a2
         WHERE a2.user_id = a.user_id AND a2.course_id = a.course_id AND a2.organisation_id = a.organisation_id
-          AND a2.assignment_type = 'mandatory' AND a2.status <> 'cancelled'
+          AND ${typeFilter('a2')} AND a2.status <> 'cancelled'
           AND (a2.assigned_at > a.assigned_at OR (a2.assigned_at = a.assigned_at AND a2.id > a.id)))`;
 }
 
@@ -507,6 +511,7 @@ async function learnerDashboard(req) {
 
 module.exports = {
   applicableMandatorySql,
+  memberFilter,
   EXPIRY_STATUS,
   AGGREGATE_COLUMNS,
   totalsFromAggregate,

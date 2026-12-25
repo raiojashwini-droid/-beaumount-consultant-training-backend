@@ -18,6 +18,7 @@ const notificationService = require('../notifications/notification.service');
 const emailDelivery = require('../notifications/email-delivery.service');
 const lifecycle = require('../certificates/certificate.lifecycle');
 const progress = require('./assignment.progress');
+const { assertLearnerCourseAccess } = require('../training/training.access');
 
 const { sql, empty } = db;
 
@@ -746,6 +747,7 @@ function findAccessibleLesson(courseId, lessonId) {
 async function recordLessonProgress(req, courseId, lessonId, status) {
   const principal = req.principal;
   if (!(await findAccessibleLesson(courseId, lessonId))) throw AppError.notFound();
+  await assertLearnerCourseAccess(req.scope, courseId);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       await db.transaction(async (trx) => {
@@ -793,13 +795,14 @@ async function recordLessonProgress(req, courseId, lessonId, status) {
     }
   }
   await progress.afterLearnerActivity({ userId: principal.id, courseId, req });
-  return getLearnerCourseProgress(principal, courseId);
+  return getLearnerCourseProgress(req.scope, principal, courseId);
 }
 
 /** The learner's own progress on one course, evaluated in the window of their open assignment (if any). */
-async function getLearnerCourseProgress(principal, courseId) {
+async function getLearnerCourseProgress(scope, principal, courseId) {
   const course = await db.findOne('ct_courses', { id: courseId });
   if (!course || course.status !== 'active') throw AppError.notFound();
+  await assertLearnerCourseAccess(scope, courseId);
   const open = await db.findOne('ct_training_assignments', {
     user_id: principal.id, course_id: courseId, organisation_id: principal.organisationId, active_key: true,
   });

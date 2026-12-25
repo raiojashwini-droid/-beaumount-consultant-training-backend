@@ -2,6 +2,7 @@
 
 const db = require('../../../database/db');
 const { orgScope } = require('../../../core/middleware/authorize');
+const { learnerCourseFilter } = require('./training.access');
 
 const { sql, empty } = db;
 
@@ -90,6 +91,12 @@ function findLessonMaterialForAccess(scope, { courseId, lessonId, materialId, is
           AND l.is_active = TRUE AND l.is_published = TRUE AND lm.is_active = TRUE`
     : sql`${orgScope(scope, 'lm.organisation_id')} AND d.archived_at IS NULL`;
 
+  const accessFilter = db.and(
+    sql`lm.id = ${materialId} AND lm.lesson_id = ${lessonId} AND lm.course_id = ${courseId}`,
+    visibilityPart,
+    learnerCourseFilter(scope, sql`co.id`),
+  );
+
   return db.first(sql`
     SELECT lm.id, lm.lesson_id, lm.course_id, lm.organisation_id, lm.document_id, lm.material_type, lm.title,
            d.current_version_id, d.visibility AS document_visibility
@@ -98,8 +105,7 @@ function findLessonMaterialForAccess(scope, { courseId, lessonId, materialId, is
     JOIN ct_course_modules m ON m.id = l.module_id
     JOIN ct_courses co ON co.id = lm.course_id
     JOIN ct_documents d ON d.id = lm.document_id
-    WHERE lm.id = ${materialId} AND lm.lesson_id = ${lessonId} AND lm.course_id = ${courseId}
-      AND ${visibilityPart}
+    WHERE ${accessFilter}
     LIMIT 1`, c);
 }
 
